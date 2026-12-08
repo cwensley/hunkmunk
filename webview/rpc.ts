@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Change, Commit, HistoryOrder, HistoryPage, Operation, RepositoryInfo, SidebarChange, SidebarLayout } from '../src/types';
+import type { Change, Commit, HistoryOrder, HistoryPage, LocalBranchStatus, Operation, RepositoryInfo, SidebarChange, SidebarLayout } from '../src/types';
 
 type Root = { root: string };
 type Methods = {
@@ -10,11 +10,14 @@ type Methods = {
   history: [Root & { limit: number; target?: string; offset?: number; order: HistoryOrder }, HistoryPage];
   status: [Root, Change[]];
   info: [Root, RepositoryInfo];
+  localBranchStatus: [Root & { head: string | null }, Record<string, LocalBranchStatus>];
+  branchActivity: [Root & { order: 'recent' | 'commit' }, Record<string, number>];
   lastCommitMessage: [Root, { head: string; message: string }];
   amendStaged: [Root & { head: string }, Change[]];
   sidebarLayout: [Root, SidebarLayout];
   saveSidebar: [Root & SidebarChange, void];
   operate: [Root & { op: Operation }, void];
+  editLocalBranch: [Root & { action: 'rename' | 'delete'; branch: string; tip: string }, string[] | null];
   copy: [Root & { text: string }, void];
   files: [Root & { hash: string }, Change[]];
   diff: [Root & { change: Change; hash?: string }, string];

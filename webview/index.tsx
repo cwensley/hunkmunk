@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import type { Change, Commit, HistoryOrder, Operation, SidebarChange, SidebarLayout } from '../src/types';
 import { Diff } from './diff';
 import { layout, type GraphRow } from './graph';
+import { graphBranchLabels, GraphRefs } from './graphRefs';
+import { describeBranches } from './branchStatus';
 import { historyLimit, useHistory } from './history';
 import { preferences, remember, rpc, useQuery } from './rpc';
 import { Sidebar, Toolbar } from './sidebar';
@@ -196,6 +198,9 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
   const busy = !!pending;
   const menus = useMenu();
   const info = useQuery('info', { root }, revision);
+  const branchStatus = useQuery('localBranchStatus', info?.value?.localBranches.length ? { root, head: info.value.head } : null, revision);
+  const branchStates = useMemo(() => describeBranches(info?.value, branchStatus?.value), [info?.value, branchStatus?.value]);
+  const branchesByCommit = useMemo(() => graphBranchLabels(info?.value), [info?.value]);
   const [failure, setFailure] = useState('');
   const [height, setHeight] = useState(preferences().height ?? 53);
   const [width, setWidth] = useState(preferences().width ?? 32);
@@ -272,13 +277,13 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
     }
   }, [local, nearEnd, history, count, loadMore]);
 
-  async function run(label: string, task: () => Promise<void>) {
+  async function run<T,>(label: string, task: () => Promise<T>) {
     if (locked.current) throw new Error('Another operation is running.');
     locked.current = true;
     setPending(label);
     setFailure('');
     try {
-      await task();
+      return await task();
     } catch (error) {
       setFailure(String((error as Error).message));
       throw error;
@@ -361,9 +366,14 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
     <div className="workspace" style={{ '--sidebar-width': sidebarWidth + '%' } as React.CSSProperties}>
       <Sidebar
         {...actions}
+        branchStates={branchStates}
+        root={root}
+        revision={revision}
         error={info?.error}
         initialLayout={sidebarLayout}
         saveLayout={saveSidebar}
+        editBranch={(action, branch, tip) => run(action === 'rename' ? 'Renaming branch…' : 'Deleting branch…',
+          () => rpc('editLocalBranch', { root, action, branch, tip }))}
         selectedCommit={local ? info?.value?.head : selectedHash}
         history={reveal}
         local={local}
@@ -463,13 +473,9 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
                         >
                           <span className="summary">
                             <Graph row={graph.rows[i]} />
-                            {c.refs && (
-                              <span className="ref-label" title={c.refs}>
-                                {c.refs}
-                              </span>
-                            )}
-                            <span className="subject" title={c.subject}>
-                              {c.subject}
+                            <span className="commit-text">
+                              <GraphRefs branches={branchesByCommit.get(c.hash)} decorations={c.refs} branchStates={branchStates} />
+                              <span className="subject" title={c.subject}>{c.subject}</span>
                             </span>
                           </span>
                           <span className="author">{c.author}</span>

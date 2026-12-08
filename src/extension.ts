@@ -3,8 +3,8 @@ import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import * as git from './git';
 import { Repositories } from './repositories';
-import { operate, repositoryInfo } from './operations';
-import type { Change, Operation, SidebarLayout } from './types';
+import { branchActivity, branchDeletionStatus, editLocalBranch, localBranchStatus, operate, repositoryInfo, type BranchEdit } from './operations';
+import { branchOrders, unmergedDeleteTarget, type BranchOrder, type Change, type Operation, type SidebarLayout } from './types';
 
 function historyOrder(value: unknown) {
   if (value === undefined || value === 'date') return 'date';
@@ -134,11 +134,15 @@ export function activate(context: vscode.ExtensionContext) {
         case 'selectRepository': return context.workspaceState.update('selectedRepository', root);
         case 'setHistoryOrder': return context.workspaceState.update('historyOrder', historyOrder(params.order));
         case 'sidebarLayout': return {
+          branchOrder: context.workspaceState.get<BranchOrder>('branchOrder', 'alphabetical'),
           expanded: context.workspaceState.get<string[]>('tree:' + root, ['locals', 'remotes']),
           pinnedBranches: context.workspaceState.get<string[]>('pinnedBranches:' + root, []),
           width: context.workspaceState.get<number>('sidebarWidth', 18),
         } satisfies SidebarLayout;
         case 'saveSidebar': {
+          if (typeof params.branchOrder === 'string' && Object.hasOwn(branchOrders, params.branchOrder)) {
+            return context.workspaceState.update('branchOrder', params.branchOrder);
+          }
           if (Array.isArray(params.pinnedBranches) && params.pinnedBranches.every(branch => typeof branch === 'string')) {
             return context.workspaceState.update('pinnedBranches:' + root, params.pinnedBranches);
           }
@@ -158,9 +162,54 @@ export function activate(context: vscode.ExtensionContext) {
           return git.history(root, limit, params.target === undefined ? undefined : commitHash(params.target), params.offset, historyOrder(params.order));
         }
         case 'info': return repositoryInfo(root);
+        case 'localBranchStatus': return localBranchStatus(root, params.head === null ? null : commitHash(params.head));
+        case 'branchActivity': {
+          if (params.order !== 'recent' && params.order !== 'commit') throw new Error('Invalid branch activity order.');
+          return branchActivity(root, params.order);
+        }
         case 'lastCommitMessage': return git.lastCommitMessage(root);
         case 'amendStaged': return git.amendStaged(root, commitHash(params.head));
         case 'operate': return operate(root, operationValue(params.op));
+        case 'editLocalBranch': {
+          const branch = params.branch;
+          if (typeof branch !== 'string' || !branch || branch.includes('\0')) throw new Error('Choose a local branch.');
+          const tip = commitHash(params.tip);
+          let edit: BranchEdit;
+          if (params.action === 'rename') {
+            const newName = await vscode.window.showInputBox({
+              title: `Rename local branch in ${path.basename(root)}`,
+              prompt: `New name for ${branch}`,
+              value: branch,
+              validateInput: value => !value || value.startsWith('-') ? 'Enter a valid branch name.' : undefined,
+            });
+            if (newName === undefined || newName === branch) return null;
+            edit = { kind: 'rename', newName };
+          } else if (params.action === 'delete') {
+            const status = await branchDeletionStatus(root, branch, tip);
+            const target = unmergedDeleteTarget(status);
+            const button = target ? 'Force Delete Branch' : 'Delete Branch';
+            const message = target && !status.mergedIntoRemoteDefault ? `Force delete unmerged local branch “${branch}”?` : `Delete local branch “${branch}”?`;
+            const details: string[] = [];
+            if (status.mergedIntoRemoteDefault) details.push(`The fetched remote default branch ${status.mergedIntoRemoteDefault} contains this branch’s tip.`);
+            if (target) details.push(status.mergedIntoRemoteDefault
+              ? `Git requires force deletion because this branch is not fully merged into ${target}.`
+              : `This branch is not fully merged into ${target}. Deleting it may lose commits reachable only from this branch.`);
+            details.push(`${root}\nBranch tip: ${tip.slice(0, 8)}`);
+            const answer = await vscode.window.showWarningMessage(message,
+              { modal: true, detail: details.join('\n\n') }, button);
+            if (answer !== button) return null;
+            edit = { kind: 'delete', force: !!target, confirmedRemoteDefault: status.mergedIntoRemoteDefault };
+          } else throw new Error('Choose a branch action.');
+          if (closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
+          await editLocalBranch(root, branch, tip, edit);
+          const key = 'pinnedBranches:' + root;
+          const pins = new Set(context.workspaceState.get<string[]>(key, []));
+          if (pins.delete(branch)) {
+            if (edit.kind === 'rename') pins.add(edit.newName);
+            await context.workspaceState.update(key, [...pins]);
+          }
+          return [...pins];
+        }
         case 'copy': {
           if (typeof params.text !== 'string') throw new Error('Choose text to copy.');
           return vscode.env.clipboard.writeText(params.text);

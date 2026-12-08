@@ -102,6 +102,14 @@ nav,
 .refs {
   border-top: 1px solid var(--edge);
 }
+.branch-sort {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 6px 6px;
+}
+.branch-sort select { flex: 1; min-width: 0; max-width: 100%; }
 .tree-section > summary {
   font-size: 11px;
   text-transform: uppercase;
@@ -183,6 +191,7 @@ time {
   color: inherit;
 }
 .summary,
+.commit-text,
 .pane-title,
 .detail-title {
   display: flex;
@@ -197,17 +206,37 @@ time {
   fill: none;
   stroke-width: 1.75px;
 }
+.commit-text,
+.subject {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.graph-refs {
+  max-width: 70%;
+  line-height: 20px;
+}
 .ref-label {
   font-size: 11px;
   color: var(--vscode-badge-foreground);
   background: var(--vscode-badge-background);
   padding: 1px 5px;
   border-radius: 3px;
-  max-width: 30%;
 }
+.ref-label + .ref-label { margin-left: 4px; }
+.remote-icon { margin-right: 3px; }
+.branch-indicator, .missing-upstream { flex: none; }
+.ref-label .branch-indicator, .ref-label .missing-upstream { margin-right: 3px; }
+.state-current { color: var(--vscode-charts-blue, #3794ff); }
+.state-occupied { color: var(--vscode-charts-purple, #b180d7); }
+.state-merged { color: var(--vscode-gitDecoration-addedResourceForeground, #65a765); }
+.state-published { color: var(--vscode-charts-blue, #3794ff); }
+.state-unmerged { color: var(--vscode-gitDecoration-modifiedResourceForeground, #c28b40); }
+.state-unknown { color: var(--subtle); }
+.missing-upstream { color: var(--vscode-editorWarning-foreground, #cca700); }
+.branch-row.selected .state-unmerged { color: inherit; }
 .subject,
 .author,
-.ref-label,
+.graph-refs,
 .file span:last-child,
 .pane-title strong,
 .detail-title strong {

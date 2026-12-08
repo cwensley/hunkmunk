@@ -1,5 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import type { Operation, RepositoryInfo, SidebarChange, SidebarLayout } from '../src/types';
+import { branchOrders, type BranchOrder, type Operation, type RepositoryInfo, type SidebarChange, type SidebarLayout } from '../src/types';
+import { buildBranchTree, type BranchNode } from './branchTree';
+import { BranchStateIcon, MissingUpstream, type BranchStatus } from './branchStatus';
+import { useQuery } from './rpc';
 import type { Menus, MenuItem } from './menu';
 
 export type Actions = {
@@ -105,32 +108,10 @@ export function Toolbar({
   );
 }
 
-// Keep the full Git name on leaves. Only the displayed label is shortened.
-interface BranchFolder {
-  folders: Map<string, BranchFolder>;
-  branches: { label: string; name: string }[];
-}
-
-function branchTree(names: string[]): BranchFolder {
-  const root: BranchFolder = { folders: new Map(), branches: [] };
-  for (const name of names) {
-    const parts = name.split('/');
-    const label = parts.pop()!;
-    let parent = root;
-    for (const segment of parts) {
-      let child = parent.folders.get(segment);
-      if (!child) {
-        child = { folders: new Map(), branches: [] };
-        parent.folders.set(segment, child);
-      }
-      parent = child;
-    }
-    parent.branches.push({ label, name });
-  }
-  return root;
-}
-
 export function Sidebar({
+  branchStates,
+  root,
+  revision,
   info,
   error,
   menus,
@@ -141,13 +122,18 @@ export function Sidebar({
   selectedCommit,
   initialLayout,
   saveLayout,
+  editBranch,
   local,
   setLocal,
   changeCount,
 }: Actions & {
+  root: string;
+  branchStates: Map<string, BranchStatus>;
+  revision: number;
   error?: string;
   initialLayout: SidebarLayout;
   saveLayout: (change: SidebarChange) => void;
+  editBranch: (action: 'rename' | 'delete', branch: string, tip: string) => Promise<string[] | null>;
   history: (hash: string) => void;
   selectedCommit?: string | null;
   local: boolean;
@@ -157,16 +143,10 @@ export function Sidebar({
   const [expanded, setExpanded] = useState(false);
   const [openNodes, setOpenNodes] = useState(() => new Set(initialLayout.expanded));
   const [pins, setPins] = useState(() => new Set(initialLayout.pinnedBranches));
-  const localBranches = info?.localBranches;
-  const locals = useMemo(() => {
-    const pinned: string[] = [];
-    const unpinned: string[] = [];
-    for (const branch of localBranches ?? []) {
-      if (pins.has(branch)) pinned.push(branch);
-      else unpinned.push(branch);
-    }
-    return { pinned, tree: branchTree(unpinned) };
-  }, [localBranches, pins]);
+  const [order, setOrder] = useState(initialLayout.branchOrder);
+  const activity = useQuery('branchActivity', order === 'commit' || (order === 'recent' && info?.head)
+    ? { root, order } : null, revision);
+  const tree = useMemo(() => buildBranchTree(info, pins, order, activity?.value), [info, pins, order, activity?.value]);
   function togglePin(branch: string) {
     const next = new Set(pins);
     if (next.has(branch)) next.delete(branch);
@@ -183,6 +163,15 @@ export function Sidebar({
     saveLayout({ expanded: [...next] });
   }
   const currentRemote = upstreamRemote(info);
+  const trackingBranches = useMemo(() => {
+    const byUpstream = new Map<string, string[]>();
+    for (const [name, upstream] of Object.entries(info?.localUpstreams ?? {})) {
+      const names = byUpstream.get(upstream);
+      if (names) names.push(name);
+      else byUpstream.set(upstream, [name]);
+    }
+    return byUpstream;
+  }, [info]);
   const tips = useMemo(() => new Set([
     ...(info?.localBranches.map(branch => info.branchTips['refs/heads/' + branch]) ?? []),
     ...(info?.remoteBranches.map(({ remote, branch }) => info.branchTips['refs/remotes/' + remote + '/' + branch]) ?? []),
@@ -193,27 +182,32 @@ export function Sidebar({
   function branchRow(branch: string, label: string, remote?: string) {
     const ref = remote ? remote + '/' + branch : branch;
     const current = !remote && branch === info?.branch;
+    const state = !remote ? branchStates.get('refs/heads/' + branch) : undefined;
     const pinned = !remote && pins.has(branch);
     const hash = info!.branchTips[(remote ? 'refs/remotes/' : 'refs/heads/') + ref];
     const matchesCommit = hash === activeCommit;
     const reveal = () => history(hash);
+    const tracking = remote ? trackingBranches.get('refs/remotes/' + ref) ?? [] : [];
+    const checkoutLocal = (name: string): MenuItem => ({
+      label: 'Check out ' + name + (remote ? ' (tracks ' + ref + ')' : ''),
+      disabled: busy || name === info?.branch,
+      run: () => execute({ kind: 'checkout', branch: name }),
+    });
+    const checkouts = remote ? tracking.map(checkoutLocal) : [checkoutLocal(branch)];
+    const createTracking: MenuItem = {
+      label: 'Create ' + branch + ' tracking ' + ref,
+      run: () => execute({ kind: 'checkout', branch, remote }),
+      disabled: busy || (!!remote && info?.localBranches.includes(branch)),
+    };
     const items: MenuItem[] = [
       { label: 'Show commit in graph', run: reveal },
       { label: 'Copy branch name', run: () => copy(ref) },
     ];
     if (remote && info) {
-      const tracking = info.localBranches.filter(
-        (localName) =>
-          Object.hasOwn(info.localUpstreams, localName) && info.localUpstreams[localName] === ref,
-      );
-      for (const localName of tracking) {
+      for (const [index, localName] of tracking.entries()) {
         const checkedOut = localName === info.branch;
         items.push(
-          {
-            label: 'Check out ' + localName + ' (tracks ' + ref + ')',
-            disabled: busy || checkedOut,
-            run: () => execute({ kind: 'checkout', branch: localName }),
-          },
+          checkouts[index],
           {
             label: 'Push ' + localName + ' to ' + ref,
             disabled: busy,
@@ -227,22 +221,14 @@ export function Sidebar({
             run: () => execute({ kind: 'pull', branch: localName }),
           });
       }
-      if (!tracking.includes(branch))
-        items.push({
-          label: 'Create ' + branch + ' tracking ' + ref,
-          disabled: busy || info.localBranches.includes(branch),
-          run: () => execute({ kind: 'checkout', branch, remote }),
-        });
+      if (!tracking.includes(branch)) items.push(createTracking);
     } else {
-      items.unshift({
-        label: 'Check out ' + branch,
-        disabled: busy || current,
-        run: () => execute({ kind: 'checkout', branch }),
-      });
+      items.unshift(checkouts[0]);
     }
     if (!remote && info) {
-      items.push({ label: pinned ? 'Unpin branch' : 'Pin branch', run: () => togglePin(branch) });
-      const upstream = Object.hasOwn(info.localUpstreams, branch) ? info.localUpstreams[branch] : null;
+      items.push({ label: pinned ? 'Unpin branch' : 'Pin branch', disabled: busy, run: () => togglePin(branch) });
+      const upstream = Object.hasOwn(info.localUpstreams, branch)
+        ? info.localUpstreams[branch].replace(/^refs\/(remotes|heads)\//, '') : null;
       if (current && upstream)
         items.push({
           label: 'Pull ' + upstream + ' into ' + branch,
@@ -262,38 +248,50 @@ export function Sidebar({
             run: () => execute({ kind: 'push', branch, remote: destination }),
             disabled: busy,
           });
+      const edit = (action: 'rename' | 'delete') => {
+        void editBranch(action, branch, hash).then(updated => {
+          if (updated) setPins(new Set(updated));
+        }).catch(() => {}); // The repository view displays Git errors.
+      };
+      items.push(
+        { label: 'Rename branch…', run: () => edit('rename'), disabled: busy },
+        { label: 'Delete branch…', run: () => edit('delete'), disabled: busy || current || state?.kind === 'occupied' },
+      );
     }
     return (
       <button
         key={ref}
         className={'branch-row' + (current ? ' current' : '') + (matchesCommit ? ' selected' : '')}
         aria-pressed={matchesCommit}
-        title={ref + (current ? ' (current branch)' : '')}
+        title={[ref, state?.description, state?.missing].filter(Boolean).join('\n')}
         {...menus.bindings(ref, items)}
-        onClick={reveal}
+        onClick={event => { if (event.detail < 2) reveal(); }}
+        onDoubleClick={event => {
+          if (busy) return;
+          if (checkouts.length > 1) menus.show(event.currentTarget, ref, checkouts);
+          else if (!checkouts.length) createTracking.run();
+          else if (!checkouts[0].disabled) checkouts[0].run();
+        }}
       >
-        <span aria-hidden="true">{current ? '●' : '⑂'}</span>
-        <span>{label}</span>
+        {state ? <BranchStateIcon status={state} /> : <span aria-hidden="true">⑂</span>}
+        <span className={state?.kind === 'unmerged' ? 'state-unmerged' : undefined}>{label}</span>
+        <MissingUpstream message={state?.missing} />
         {pinned && <small>Pinned</small>}
         {current && <small>HEAD</small>}
       </button>
     );
   }
-  function renderFolder(folder: BranchFolder, parentKey: string, remote?: string): React.ReactNode {
-    return (
-      <>
-        {Array.from(folder.folders, ([segment, child]) => {
-          const key = parentKey + '/' + segment;
-          return (
-            <details key={segment} open={openNodes.has(key)}>
-              <summary onClick={e => toggleNode(e, key)}>{segment}</summary>
-              {openNodes.has(key) && <div className="tree-children">{renderFolder(child, key, remote)}</div>}
-            </details>
-          );
-        })}
-        {folder.branches.map(({ name, label }) => branchRow(name, label, remote))}
-      </>
-    );
+  function renderBranches(nodes: BranchNode[], parentKey: string, remote?: string): React.ReactNode {
+    return nodes.map(node => {
+      if (!node.children) return branchRow(node.name, node.label, remote);
+      const key = parentKey + '/' + node.label;
+      return (
+        <details key={key} open={openNodes.has(key)}>
+          <summary onClick={e => toggleNode(e, key)}>{node.label}</summary>
+          {openNodes.has(key) && <div className="tree-children">{renderBranches(node.children, key, remote)}</div>}
+        </details>
+      );
+    });
   }
 
   return (
@@ -310,6 +308,16 @@ export function Sidebar({
         </button>
       </nav>
       <div className="refs">
+        <label className="branch-sort">Sort branches
+          <select value={order} onChange={event => {
+            const branchOrder = event.currentTarget.value as BranchOrder;
+            setOrder(branchOrder);
+            saveLayout({ branchOrder });
+          }}>
+            {Object.entries(branchOrders).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+        {activity?.error && <p role="alert">{activity.error}</p>}
         {error ? (
           <p role="alert">{error}</p>
         ) : !info ? (
@@ -327,8 +335,8 @@ export function Sidebar({
               <summary onClick={e => toggleNode(e, 'locals')}>Local branches</summary>
               <div className="tree-children">
                 {openNodes.has('locals') && <>
-                  {locals.pinned.map(branch => branchRow(branch, branch))}
-                  {renderFolder(locals.tree, 'locals')}
+                  {renderBranches(tree.pinned, 'locals')}
+                  {renderBranches(tree.locals, 'locals')}
                 </>}
                 {!info.localBranches.length && <p className="empty">No local branches</p>}
               </div>
@@ -339,9 +347,8 @@ export function Sidebar({
                 onClick={e => toggleNode(e, 'remotes')}
               >Remotes</summary>
               <div className="tree-children">
-                {openNodes.has('remotes') && info.remotes.map((remote) => {
+                {openNodes.has('remotes') && tree.remotes.map(({ name: remote, children }) => {
                   const key = 'remotes/' + encodeURIComponent(remote);
-                  const branches = info.remoteBranches.filter((b) => b.remote === remote);
                   const items: MenuItem[] = [
                     { label: 'Fetch ' + remote, run: () => execute({ kind: 'fetch', remote }), disabled: busy },
                     { label: 'Copy remote name', run: () => copy(remote) },
@@ -364,8 +371,8 @@ export function Sidebar({
                     <details key={remote} open={openNodes.has(key)}>
                       <summary {...menus.bindings(remote, items)} onClick={e => toggleNode(e, key)}>{remote}</summary>
                       <div className="tree-children">
-                        {openNodes.has(key) && renderFolder(branchTree(branches.map((b) => b.branch)), key, remote)}
-                        {!branches.length && <small className="remote-empty">No remote branches</small>}
+                        {openNodes.has(key) && renderBranches(children, key, remote)}
+                        {!children.length && <small className="remote-empty">No remote branches</small>}
                       </div>
                     </details>
                   );

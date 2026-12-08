@@ -1,5 +1,5 @@
 import { git, withRepositoryWrite } from './git';
-import type { Operation, RepositoryInfo } from './types';
+import type { LocalBranchStatus, Operation, RepositoryInfo } from './types';
 
 interface Tracking {
   remote: string;
@@ -27,9 +27,8 @@ async function readRefs(root: string): Promise<{ info: RepositoryInfo; upstreams
       info.localBranches.push(local);
       if (upstream) {
         upstreams.set(local, { remote, remoteRef });
-        const display = upstream.replace(/^refs\/(remotes|heads)\//, '');
-        info.localUpstreams[local] = display;
-        if (local === branch) info.upstream = display;
+        info.localUpstreams[local] = upstream;
+        if (local === branch) info.upstream = upstream.replace(/^refs\/(remotes|heads)\//, '');
       }
     } else if (!symbolic) {
       const ref = name.slice('refs/remotes/'.length);
@@ -47,6 +46,107 @@ async function readRefs(root: string): Promise<{ info: RepositoryInfo; upstreams
 
 export async function repositoryInfo(root: string): Promise<RepositoryInfo> {
   return (await readRefs(root)).info;
+}
+
+export async function localBranchStatus(root: string, head: string | null, ref = 'refs/heads/'): Promise<Record<string, LocalBranchStatus>> {
+  const walks = new Map<string, Promise<Set<string>>>();
+  function mergedTips(tip: string) {
+    let walk = walks.get(tip);
+    if (!walk) {
+      walk = git(root, ['for-each-ref', '--merged=' + tip, '--format=%(objectname)', ref])
+        .then(text => new Set(text.split('\n')));
+      walks.set(tip, walk);
+    }
+    return walk;
+  }
+  const [mergedIntoHead, refs, remoteNames, remoteHeads] = await Promise.all([
+    head ? mergedTips(head) : new Set<string>(),
+    git(root, ['for-each-ref', '--format=%(refname)%00%(objectname)%00%(upstream)%00%(upstream:trackshort)%00%(if)%(worktreepath)%(then)occupied%(end)%00%(upstream:remotename)', ref]),
+    git(root, ['remote']),
+    git(root, ['for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)', 'refs/remotes/**/HEAD']),
+  ]);
+  const remotes = remoteNames.split('\n').filter(Boolean);
+  const fallback = remotes.includes('origin') ? 'origin' : remotes.length === 1 ? remotes[0] : undefined;
+  const defaults = new Map<string, { name: string; tip: string }>();
+  for (const line of remoteHeads.split('\n').filter(Boolean)) {
+    const [alias, target, tip] = line.split('\0');
+    const remote = alias.slice('refs/remotes/'.length, -'/HEAD'.length);
+    if (remotes.includes(remote) && target.startsWith('refs/remotes/' + remote + '/')) {
+      defaults.set(remote, { name: target.slice('refs/remotes/'.length), tip });
+    }
+  }
+  const result: Record<string, LocalBranchStatus> = Object.create(null);
+  for (const line of refs.split('\n').filter(Boolean)) {
+    const [ref, tip, upstream, tracking, occupied, trackingRemote] = line.split('\0');
+    let upstreamState: LocalBranchStatus['upstreamState'] = 'none';
+    if (upstream) {
+      switch (tracking) {
+        case '=': case '<': upstreamState = 'contains'; break;
+        case '>': case '<>': upstreamState = 'unmerged'; break;
+        case '': upstreamState = 'missing'; break;
+        default: upstreamState = 'unknown';
+      }
+    }
+    const remote = trackingRemote && trackingRemote !== '.' ? trackingRemote : fallback;
+    const target = remote ? defaults.get(remote) : undefined;
+    result[ref] = { tip, upstream, upstreamState, mergedIntoHead: mergedIntoHead.has(tip), checkedOut: occupied === 'occupied',
+      mergedIntoRemoteDefault: target && (await mergedTips(target.tip)).has(tip) ? target.name : undefined };
+  }
+  return result;
+}
+
+export async function branchActivity(root: string, order: 'recent' | 'commit'): Promise<Record<string, number>> {
+  const ranks: Record<string, number> = Object.create(null);
+  if (order === 'commit') {
+    const refs = await git(root, ['for-each-ref', '--format=%(refname)%00%(committerdate:unix)', 'refs/heads/', 'refs/remotes/']);
+    for (const line of refs.trimEnd().split('\n')) {
+      const [ref, date] = line.split('\0');
+      if (date) ranks[ref] = Number(date);
+    }
+  } else {
+    const log = await git(root, ['log', '-g', '--grep-reflog=^checkout: moving from ', '--format=%gs', '--no-show-signature', 'HEAD', '--']);
+    const moves = log.trimEnd().split('\n');
+    // Reflog order distinguishes rapid switches that share the same timestamp.
+    for (const [index, move] of moves.entries()) {
+      const match = /^checkout: moving from (\S+) to (\S+)$/.exec(move);
+      if (!match) continue;
+      const rank = (moves.length - index) * 2;
+      ranks['refs/heads/' + match[2]] ??= rank;
+      ranks['refs/heads/' + match[1]] ??= rank - 1;
+    }
+  }
+  return ranks;
+}
+
+export async function branchDeletionStatus(root: string, branch: string, tip: string): Promise<LocalBranchStatus> {
+  const ref = 'refs/heads/' + branch;
+  const head = (await git(root, ['rev-parse', '--revs-only', 'HEAD'])).trim();
+  const state = (await localBranchStatus(root, head, ref))[ref];
+  if (state?.tip !== tip) throw new Error('The branch tip changed. Review it and try again.');
+  if (state.checkedOut) throw new Error('Switch away from this branch in its worktree before deleting it.');
+  return state;
+}
+
+export type BranchEdit = { kind: 'rename'; newName: string } | { kind: 'delete'; force?: boolean; confirmedRemoteDefault?: string };
+
+export function editLocalBranch(root: string, branch: string, tip: string, edit: BranchEdit): Promise<void> {
+  return withRepositoryWrite(root, async () => {
+    const currentTip = await git(root, ['show-ref', '--verify', '--hash', 'refs/heads/' + branch]);
+    if (currentTip.trim() !== tip) throw new Error('The branch tip changed. Review it and try again.');
+    if (edit.kind === 'delete') {
+      if (edit.force && edit.confirmedRemoteDefault) {
+        const status = await branchDeletionStatus(root, branch, tip);
+        if (status.mergedIntoRemoteDefault !== edit.confirmedRemoteDefault) {
+          throw new Error('The remote default branch changed. Review the merge status before deleting.');
+        }
+      }
+      await git(root, ['branch', edit.force ? '-D' : '-d', '--', branch]);
+    } else {
+      const name = await git(root, ['check-ref-format', '--branch', edit.newName]);
+      if (name.trimEnd() !== edit.newName) throw new Error('Enter a literal branch name.');
+      await git(root, ['branch', '-m', '--', branch, edit.newName]);
+    }
+  });
 }
 
 function knownRemote(info: RepositoryInfo, name: string): string {
@@ -87,7 +187,7 @@ export function operate(root: string, op: Operation): Promise<void> {
         if (!info.remoteBranches.some(b => b.remote === op.remote && b.branch === op.branch)) {
           throw new Error('Select an existing remote branch.');
         }
-        if (info.localBranches.includes(op.branch)) throw new Error('A local branch with that name already exists. Switch to it from Local branches.');
+        if (info.localBranches.includes(op.branch)) throw new Error(`Cannot create ${op.branch} to track ${op.remote}/${op.branch}: that local branch name is already in use.`);
         await git(root, ['switch', '--track', '-c', op.branch, '--', `refs/remotes/${op.remote}/${op.branch}`]);
       }
       return;

@@ -63,7 +63,10 @@ export async function history(root: string, limit: number, target?: string, skip
   if (!Number.isSafeInteger(skip) || skip < 0) throw new Error('Invalid history offset.');
   const orderFlag = order === 'topological' ? '--topo-order' : '--date-order';
   const offset = target ? await historyOffset(root, target, limit, orderFlag) : skip;
-  const commits = await logRows(root, ['--skip=' + offset, '--all', orderFlag, '--decorate=short'], limit + 1);
+  // Branch labels come from the same ref snapshot as the sidebar. Keep Git's
+  // other decorations here, including tags peeled to their target commit.
+  const commits = await logRows(root, ['--skip=' + offset, '--all', orderFlag, '--decorate=short',
+    '--decorate-refs-exclude=HEAD', '--decorate-refs-exclude=refs/heads/*', '--decorate-refs-exclude=refs/remotes/*'], limit + 1);
   const hasMore = commits.length > limit;
   if (hasMore) commits.pop();
   return { offset, commits, hasMore };

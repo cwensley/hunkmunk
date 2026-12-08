@@ -28,9 +28,23 @@ export interface RepositoryInfo {
   upstream: string | null;
   branchTips: Record<string, string>;
   localBranches: string[];
-  localUpstreams: Record<string, string>;
+  localUpstreams: Record<string, string>; // Local branch name to fully qualified upstream ref.
   remoteBranches: { remote: string; branch: string }[];
   remotes: string[];
+}
+
+export interface LocalBranchStatus {
+  tip: string;
+  upstream: string;
+  upstreamState: 'none' | 'missing' | 'contains' | 'unmerged' | 'unknown';
+  mergedIntoHead: boolean;
+  mergedIntoRemoteDefault?: string; // Remote-tracking branch that contains this tip, e.g. origin/main.
+  checkedOut: boolean;
+}
+
+export function unmergedDeleteTarget(state: LocalBranchStatus): string | undefined {
+  if (state.upstreamState === 'unmerged') return state.upstream.replace(/^refs\/(heads|remotes)\//, '');
+  if (!state.mergedIntoHead && (state.upstreamState === 'none' || state.upstreamState === 'missing')) return 'the current checkout';
 }
 
 export type Operation =
@@ -42,10 +56,19 @@ export type Operation =
   | { kind: 'amend'; head: string; message?: string }
   | { kind: 'commit'; message: string };
 
+export const branchOrders = {
+  alphabetical: 'Alphabetical (A–Z)',
+  reverse: 'Reverse alphabetical (Z–A)',
+  recent: 'Recently used',
+  commit: 'Latest commit',
+};
+export type BranchOrder = keyof typeof branchOrders;
+
 export interface SidebarLayout {
+  branchOrder: BranchOrder;
   expanded: string[];
   pinnedBranches: string[];
   width: number; // Percentage of the editor width in the side-by-side layout.
 }
 
-export type SidebarChange = Pick<SidebarLayout, 'expanded'> | Pick<SidebarLayout, 'pinnedBranches'> | Pick<SidebarLayout, 'width'>;
+export type SidebarChange = Pick<SidebarLayout, 'expanded'> | Pick<SidebarLayout, 'pinnedBranches'> | Pick<SidebarLayout, 'width'> | Pick<SidebarLayout, 'branchOrder'>;

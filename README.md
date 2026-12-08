@@ -29,7 +29,25 @@ Scroll down in the commit graph to load older commits automatically. Click a loc
 
 The graph defaults to **Date order**, using commit dates while keeping children above their parents. Choose **Topological order** in the graph header to keep parallel lines of development grouped together. Hunkmunk remembers the order for the workspace.
 
+Local and remote branches appear beside their commit in the graph. When a local branch and its remote upstream share a tip, hover over the cloud on the local label to see the upstream’s full name. When their tips differ, each branch appears at its own commit.
+
+Double-click a local branch to check it out. Double-click a branch under **Remotes** to switch to its local tracking branch, or create and check out a same-named tracking branch if it has none. If several local branches track it, choose one from the menu.
+
 Right-click a local branch and choose **Pin branch** to show its full name at the top of **Local branches**. Hunkmunk remembers pins for each repository in the workspace. Choose **Unpin branch** to return it to its usual place in the tree.
+
+Use **Sort branches** above the tree to choose alphabetical, reverse alphabetical, recently used, or latest commit order. **Recently used** follows this worktree’s Git checkout history, including switches made from the terminal. Remote branches inherit the most recent checkout of a local branch that tracks them. **Latest commit** uses the commit date at each branch tip. Folders and remotes follow their highest-ranked branch, and pinned branches stay at the top of **Local branches**. The sort preference is saved for the workspace.
+
+The same menu offers **Rename branch…** and **Delete branch…**. Renaming keeps the branch’s upstream and pin. For a merged branch, confirm **Delete Branch**. For an unmerged branch, the confirmation names the merge target and warns that commits unique to the branch may be lost. Choose **Force Delete Branch** to proceed.
+
+Hover over a local branch in the tree or graph to see whether its tip is included in the remote’s default branch (for example, `origin/main`). Hunkmunk reads the local `<remote>/HEAD` reference and uses fetched history. For branches without a remote upstream, it checks `origin` or the sole configured remote. If the default is unknown, the checkout and upstream checks still apply. A separate **⚠** means its configured upstream reference is missing locally. Fetch with pruning to reconcile remote-tracking references with the server.
+
+| Symbol | Local branch status |
+| --- | --- |
+| ✓ | Merged into the fetched remote default branch, or merged into the checkout and eligible for Git’s safe delete. The confirmation explains when Git still requires force deletion. |
+| ↥ | Its upstream contains its tip, but the current checkout does not. Git permits deleting the local branch. |
+| ⑂ | Has commits missing from the upstream, or from the current checkout when there is no available upstream. Deletion requires **Force Delete Branch** confirmation. |
+| ● / ◆ | Checked out here or in another worktree. Switch away there before deleting. |
+| ? | Merge status is pending or unavailable. |
 
 You can open a focused item's context menu with **Shift+F10**. A local branch’s menu lets you push or publish that branch while keeping your current checkout. Pull applies to the checked-out branch and requires a fast-forward. Commit rows and file rows also have context menus for copying a hash or path and inspecting changes.
 
