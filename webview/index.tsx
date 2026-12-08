@@ -1,0 +1,616 @@
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { Change, Commit, Operation, SidebarChange, SidebarLayout } from '../src/types';
+import { Diff } from './diff';
+import { layout, type GraphRow } from './graph';
+import { preferences, remember, rpc, useQuery } from './rpc';
+import { Sidebar, Toolbar } from './sidebar';
+import { useMenu, ActionMenu, type Menus } from './menu';
+import { CommitComposer, type AmendSession } from './composer';
+import './style.css';
+
+const palette = ['blue', 'purple', 'green', 'orange', 'yellow', 'red'];
+const tone = (i: number) => 'var(--lane-' + palette[i % palette.length] + ')';
+const x = (i: number) => 8 + i * 13;
+function Graph({ row, width }: { row: GraphRow; width: number }) {
+  return (
+    <svg aria-hidden="true" height="30" width={width} className="lanes">
+      {row.above.map((e, i) => (
+        <path key={'a' + i} d={'M' + x(e.from) + ' 0 V15'} stroke={tone(e.color)} />
+      ))}
+      {row.below.map((e, i) => (
+        <path
+          key={'b' + i}
+          d={'M' + x(e.from) + ' 15 C' + x(e.from) + ' 22 ' + x(e.to) + ' 22 ' + x(e.to) + ' 30'}
+          stroke={tone(e.color)}
+        />
+      ))}
+      <circle cx={x(row.lane)} cy={15} r={4} fill={tone(row.color)} />
+    </svg>
+  );
+}
+
+const basename = (path: string) => path.split(/[\\/]/).pop() || path;
+const fileKey = (file: Change) => file.group + ':' + file.path;
+
+function Split({
+  vertical,
+  sidebar = false,
+  value,
+  set,
+}: {
+  vertical?: boolean;
+  sidebar?: boolean;
+  value: number;
+  set: (value: number) => void;
+}) {
+  const min = sidebar ? 12 : 16;
+  const max = sidebar ? 50 : 80;
+  const clamp = (n: number) => Math.round(Math.min(max, Math.max(min, n)));
+  return (
+    <div
+      className={'split ' + (vertical ? 'vertical' : 'horizontal') + (sidebar ? ' sidebar-divider' : '')}
+      role="separator"
+      tabIndex={0}
+      aria-label={sidebar ? 'Branch tree width' : vertical ? 'File list width' : 'Commit graph height'}
+      aria-orientation={vertical ? 'vertical' : 'horizontal'}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-valuenow={value}
+      aria-valuetext={value + '%'}
+      onKeyDown={(e) => {
+        const keys = vertical ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+        const direction = keys.indexOf(e.key);
+        if (direction >= 0) {
+          e.preventDefault();
+          set(clamp(value + (direction ? 2 : -2)));
+        }
+      }}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={(e) => {
+        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+        const rect = e.currentTarget.parentElement!.getBoundingClientRect();
+        set(
+          clamp(
+            100 * (vertical ? (e.clientX - rect.left) / rect.width : (e.clientY - rect.top) / rect.height),
+          ),
+        );
+      }}
+    />
+  );
+}
+
+function FileGroup({
+  title,
+  entries,
+  selected,
+  onSelect,
+  action,
+  pending,
+  onAction,
+  bulkDisabled,
+  menus,
+  copy,
+}: {
+  title: string;
+  entries: Change[];
+  selected?: Change;
+  onSelect: (c: Change) => void;
+  action?: 'stage' | 'unstage';
+  pending: boolean;
+  onAction: (action: 'stage' | 'unstage', change?: Change) => void;
+  bulkDisabled?: boolean;
+  menus: Menus;
+  copy: (text: string) => void;
+}) {
+  const label = action === 'stage' ? 'Stage' : 'Unstage';
+  return (
+    <section className="file-group">
+      <div className="pane-title">
+        <strong>{title}</strong>
+        <small>{entries.length}</small>
+        {action && (
+          <button
+            className="bulk"
+            disabled={pending || !entries.length || bulkDisabled}
+            onClick={() => onAction(action)}
+          >
+            {label} all
+          </button>
+        )}
+      </div>
+      {entries.length === 0 && <p className="empty">No files</p>}
+      {entries.map((file) => (
+        <div
+          key={fileKey(file)}
+          className={'file-row ' + (selected && fileKey(file) === fileKey(selected) ? 'selected' : '')}
+        >
+          <button
+            className="file"
+            {...menus.bindings(file.path, [
+              { label: 'Show diff', run: () => onSelect(file) },
+              ...(action
+                ? [{ label: label + ' file', run: () => onAction(action, file), disabled: pending }]
+                : []),
+              { label: 'Copy file path', run: () => copy(file.path) },
+            ])}
+            aria-pressed={Boolean(selected && fileKey(selected) === fileKey(file))}
+            title={file.oldPath ? file.oldPath + ' → ' + file.path : file.path}
+            onClick={() => onSelect(file)}
+          >
+            <span className={'status status-' + file.status[0]}>{file.status}</span>
+            <span>{file.path}</span>
+          </button>
+          {action && (
+            <button
+              className="file-action"
+              disabled={pending}
+              aria-label={label + ' ' + file.path}
+              title={label + ' file'}
+              onClick={() => onAction(action, file)}
+            >
+              {action === 'stage' ? '+' : '−'}
+            </button>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout }: { worktreeRevision: number; sidebarLayout: SidebarLayout; root: string; revision: number; refresh: () => void }) {
+  const [sidebarWidth, setSidebarWidth] = useState(sidebarLayout.width);
+  function saveSidebar(change: SidebarChange) {
+    void rpc('saveSidebar', { root, ...change }).catch(error => setFailure(error.message));
+  }
+  const [local, setLocalView] = useState(false);
+  const [amend, setAmend] = useState<AmendSession | null>(null);
+  function setLocal(enabled: boolean) {
+    setLocalView(enabled);
+    if (!enabled) setAmend(null);
+  }
+  function toggleAmend(enabled: boolean) {
+    setLocalFile('');
+    if (!enabled) { setAmend(null); return; }
+    const session: AmendSession = {};
+    setAmend(session);
+    void rpc('lastCommitMessage', { root }).then(
+      original => setAmend(current => current === session ? { original } : current),
+      error => setAmend(current => current === session ? { error: error.message } : current),
+    );
+  }
+  const [historyTarget, setHistoryTarget] = useState<string>();
+  const revealOnLoad = useRef<string | undefined>(undefined);
+  const [limit, setLimit] = useState(150);
+  const [hash, setHash] = useState('');
+  const [histFile, setHistFile] = useState('');
+  const [localFile, setLocalFile] = useState('');
+  const [pending, setPending] = useState('');
+  const locked = useRef(false);
+  const busy = !!pending;
+  const menus = useMenu();
+  const info = useQuery('info', { root }, revision);
+  const [failure, setFailure] = useState('');
+  const [height, setHeight] = useState(preferences().height ?? 53);
+  const [width, setWidth] = useState(preferences().width ?? 32);
+  const graphScroll = useRef<HTMLDivElement>(null);
+  const scrollTop = useRef(0);
+  const [viewport, setViewport] = useState({ top: 0, height: 450 });
+  const history = useQuery('history', { root, limit, target: historyTarget }, revision);
+  const recent = useQuery('recentHistory', !history && !historyTarget && limit === 150 ? { root } : null, 0);
+  const preview = !history && !!recent?.value?.length && !historyTarget && limit === 150;
+  const status = useQuery('status', { root }, worktreeRevision);
+  const amendHead = amend?.original?.head;
+  const amendStaged = useQuery('amendStaged', amendHead ? { root, head: amendHead } : null, worktreeRevision);
+  const localEntries = amend
+    ? status?.value && amendStaged?.value && [...amendStaged.value, ...status.value.filter(c => c.group !== 'staged')]
+    : status?.value;
+  const commits = history?.value ?? (preview ? recent?.value : undefined);
+  const selected = commits?.find((c) => c.hash === hash) ?? commits?.[0];
+  const files = useQuery('files', !local && selected ? { root, hash: selected.hash } : null, revision);
+  const entries = local ? localEntries : files?.value;
+  const filesError = local ? status?.error || amend?.error || amendStaged?.error : files?.error;
+  const file = entries?.find((c) => fileKey(c) === (local ? localFile : histFile)) ?? entries?.[0];
+  const patch = useQuery(
+    'diff',
+    file && file.group !== 'conflict'
+      ? { root, change: file, hash: local ? (file.group === 'staged' ? amendHead : undefined) : selected?.hash }
+      : null,
+    local ? worktreeRevision : revision,
+  );
+  const selectedHash = selected?.hash;
+  const selectedPath = file && fileKey(file);
+  useEffect(() => {
+    if (selectedHash && !preview && !revealOnLoad.current) setHash(selectedHash);
+  }, [selectedHash, preview]);
+  useEffect(() => {
+    if (selectedPath) (local ? setLocalFile : setHistFile)(selectedPath);
+  }, [selectedPath, local]);
+
+  const graph = useMemo(() => {
+    const rows = commits ?? [];
+    return layout(preview ? rows.map(c => ({ ...c, parents: c.parents.slice(0, 1) })) : rows);
+  }, [commits, preview]);
+  const graphWidth = Math.max(30, graph.width * 13 + 10);
+  const conflicts = status?.value?.filter((c) => c.group === 'conflict') ?? [];
+  const changeCount = new Set(status?.value?.map((c) => c.path)).size;
+
+  useLayoutEffect(() => {
+    const pane = graphScroll.current;
+    if (!pane || !commits || local) return;
+    if (revealOnLoad.current) {
+      const index = commits.findIndex(commit => commit.hash === revealOnLoad.current);
+      if (index < 0 && !preview && !historyTarget) {
+        // A preview row the user chose may fall outside the full first page.
+        setHistoryTarget(revealOnLoad.current);
+        return;
+      }
+      if (index >= 0) scrollTop.current = index * 30;
+      if (!preview) revealOnLoad.current = undefined;
+    }
+    pane.scrollTop = scrollTop.current;
+    const measure = () => setViewport({ top: pane.scrollTop, height: pane.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [local, commits, preview, historyTarget]);
+
+  // Keep only the visible graph rows and a small keyboard-navigation buffer in the DOM.
+  const first = Math.max(0, Math.floor(viewport.top / 30) - 8);
+  const last = Math.min(commits?.length ?? 0, Math.ceil((viewport.top + viewport.height) / 30) + 8);
+
+  async function run(label: string, task: () => Promise<void>) {
+    if (locked.current) throw new Error('Another operation is running.');
+    locked.current = true;
+    setPending(label);
+    setFailure('');
+    try {
+      await task();
+    } catch (error) {
+      setFailure(String((error as Error).message));
+      throw error;
+    } finally {
+      locked.current = false;
+      setPending('');
+      refresh();
+    }
+  }
+  function mutate(action: 'stage' | 'unstage', change?: Change) {
+    void run(action === 'stage' ? 'Staging…' : 'Unstaging…', () => rpc(action, { root, change, amendHead })).catch(
+      () => {},
+    );
+  }
+  function operate(op: Operation) {
+    const labels = {
+      checkout: 'Checking out branch…',
+      fetch: 'Fetching…',
+      fetchAll: 'Fetching all remotes…',
+      pull: 'Pulling…',
+      push: 'Pushing…',
+      commit: 'Committing…',
+      amend: 'Amending…',
+    };
+    return run(labels[op.kind], () => rpc('operate', { root, op }));
+  }
+  function copy(text: string) {
+    void rpc('copy', { root, text }).catch((error) => setFailure(error.message));
+  }
+  const actions = {
+    info: info?.value,
+    busy,
+    copy,
+    menus,
+    execute: (op: Operation) => {
+      void operate(op).catch(() => {});
+    },
+  };
+  const group = (title: string, items: Change[], action?: 'stage' | 'unstage') => (
+    <FileGroup
+      menus={menus}
+      copy={copy}
+      title={title}
+      entries={items}
+      selected={file}
+      pending={busy}
+      action={action}
+      bulkDisabled={conflicts.length > 0}
+      onAction={mutate}
+      onSelect={(item) => (local ? setLocalFile : setHistFile)(fileKey(item))}
+    />
+  );
+  function pickCommit(c: Commit) {
+    revealOnLoad.current = preview ? c.hash : undefined;
+    setHash(c.hash);
+    setHistFile('');
+  }
+  const detail =
+    selected &&
+    selected.hash.slice(0, 8) +
+      ' · ' +
+      (selected.parents[0]
+        ? (selected.parents.length > 1 ? 'first parent ' : 'parent ') + selected.parents[0].slice(0, 8)
+        : 'root commit · empty tree');
+  function reveal(tip: string) {
+    setLocal(false);
+    setHash(tip);
+    setHistFile('');
+    const index = commits?.findIndex(commit => commit.hash === tip) ?? -1;
+    if (index >= 0) {
+      revealOnLoad.current = preview ? tip : undefined;
+      scrollTop.current = index * 30;
+      if (graphScroll.current) graphScroll.current.scrollTop = scrollTop.current;
+    } else {
+      revealOnLoad.current = tip;
+      setHistoryTarget(tip);
+      setLimit(150);
+    }
+  }
+  return (
+    <div className="workspace" style={{ '--sidebar-width': sidebarWidth + '%' } as React.CSSProperties}>
+      <Sidebar
+        {...actions}
+        error={info?.error}
+        initialLayout={sidebarLayout}
+        saveLayout={saveSidebar}
+        selectedCommit={local ? info?.value?.head : selectedHash}
+        history={reveal}
+        local={local}
+        setLocal={setLocal}
+        changeCount={changeCount}
+      />
+      <Split vertical sidebar value={sidebarWidth} set={width => {
+        if (width !== sidebarWidth) {
+          setSidebarWidth(width);
+          saveSidebar({ width });
+        }
+      }}/>
+      <main>
+        <Toolbar {...actions} root={root} refresh={refresh} />
+        {pending && (
+          <div className="working" role="status">
+            {pending}
+          </div>
+        )}
+        {failure && (
+          <div role="alert">
+            {failure}
+            <button onClick={() => setFailure('')}>Dismiss</button>
+          </div>
+        )}
+        {!local && (
+          <>
+            <section className="history" style={{ height: height + '%' }}>
+              <div className="graph-head">
+                <strong>Commit graph {preview && <small>First-parent history · Loading all refs…</small>} {historyTarget && <button className="bulk" onClick={() => {
+                  revealOnLoad.current = undefined;
+                  scrollTop.current = 0;
+                  setHash('');
+                  setHistoryTarget(undefined);
+                  setLimit(150);
+                }}>Back to latest</button>}</strong>
+                <span>Author</span>
+                <span>Date</span>
+              </div>
+              <div
+                className="history-scroll"
+                ref={graphScroll}
+                onScroll={(e) => {
+                  if (commits) {
+                    scrollTop.current = e.currentTarget.scrollTop;
+                    setViewport({ top: scrollTop.current, height: e.currentTarget.clientHeight });
+                  }
+                }}
+              >
+                {history?.error ? (
+                  <p role="alert">{history.error}</p>
+                ) : !commits ? (
+                  <p className="empty">Loading history…</p>
+                ) : !commits.length ? (
+                  <p className="empty">No commits yet.</p>
+                ) : (
+                  <div
+                    style={{
+                      paddingTop: first * 30,
+                      paddingBottom: (commits.length - last) * 30,
+                      minWidth: graphWidth + 340,
+                    }}
+                  >
+                    {commits.slice(first, last).map((c, index) => {
+                      const i = index + first;
+                      return (
+                        <button
+                          key={c.hash}
+                          className={'commit ' + (selected?.hash === c.hash ? 'selected' : '')}
+                          aria-pressed={selected?.hash === c.hash}
+                          {...menus.bindings(c.hash.slice(0, 8), [
+                            { label: 'Inspect commit', run: () => pickCommit(c) },
+                            { label: 'Copy commit hash', run: () => copy(c.hash) },
+                            { label: 'Copy commit subject', run: () => copy(c.subject) },
+                          ])}
+                          onClick={() => pickCommit(c)}
+                          onKeyDown={(e) => {
+                            const offset = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+                            if (!offset || !commits[i + offset]) return;
+                            e.preventDefault();
+                            pickCommit(commits[i + offset]);
+                            const next =
+                              offset === 1
+                                ? e.currentTarget.nextElementSibling
+                                : e.currentTarget.previousElementSibling;
+                            (next as HTMLButtonElement | null)?.focus();
+                          }}
+                        >
+                          <span className="summary">
+                            <Graph row={graph.rows[i]} width={graphWidth} />
+                            {c.refs && (
+                              <span className="ref-label" title={c.refs}>
+                                {c.refs}
+                              </span>
+                            )}
+                            <span className="subject" title={c.subject}>
+                              {c.subject}
+                            </span>
+                          </span>
+                          <span className="author">{c.author}</span>
+                          <time title={c.date}>{c.date.slice(0, 10)}</time>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {commits && commits.length >= limit && limit < 10000 && (
+                  <button className="more" onClick={() => setLimit((n) => Math.min(10000, n + 150))}>
+                    Load more commits
+                  </button>
+                )}
+                {commits?.length === 10000 && (
+                  <p className="empty">Showing 10,000 commits.</p>
+                )}
+              </div>
+            </section>
+            <Split
+              value={height}
+              set={(n) => {
+                setHeight(n);
+                remember({ height: n });
+              }}
+            />
+            {selected && (
+              <div className="detail-title">
+                <strong>{selected.subject}</strong>
+                <small>{detail}</small>
+              </div>
+            )}
+          </>
+        )}
+        <div className="details">
+          <div className="files" style={{ width: width + '%' }}>
+            {filesError ? (
+              <p role="alert">{filesError}</p>
+            ) : !entries ? (
+              <p className="empty">{local || selected ? 'Loading files…' : 'Select a commit.'}</p>
+            ) : local ? (
+              <>
+                {conflicts.length > 0 && group('Conflicts', conflicts)}
+                {group(
+                  'Unstaged changes',
+                  entries.filter((c) => c.group === 'unstaged'),
+                  'stage',
+                )}
+                {group(
+                  'Staged changes',
+                  entries.filter((c) => c.group === 'staged'),
+                  'unstage',
+                )}
+              </>
+            ) : (
+              group('Changed files', entries)
+            )}
+          </div>
+          <Split
+            vertical
+            value={width}
+            set={(n) => {
+              setWidth(n);
+              remember({ width: n });
+            }}
+          />
+          <Diff
+            key={[root, local ? 'local' : selected?.hash, file && fileKey(file)].join('|')}
+            change={file}
+            patch={file?.group === 'conflict' ? 'Resolve this conflict in the editor.' : patch?.value}
+            error={patch?.error}
+          />
+        </div>
+        {local && (
+          <CommitComposer
+            root={root}
+            head={info?.value?.head ?? null}
+            stagedCount={localEntries?.filter(c => c.group === 'staged').length}
+            hasStagedEdits={status?.value?.some(c => c.group === 'staged') ?? false}
+            amend={amend}
+            onAmendChange={toggleAmend}
+            conflicts={conflicts.length > 0}
+            busy={busy || !status?.value}
+            onCommit={operate}
+          />
+        )}
+      </main>
+      <ActionMenu control={menus} />
+    </div>
+  );
+}
+
+function App() {
+  const [revision, setRevision] = useState(0);
+  const [listRevision, setListRevision] = useState(0);
+  const [worktreeRevision, setWorktreeRevision] = useState(0);
+  const [chosen, choose] = useState<string>();
+  const [selectionError, setSelectionError] = useState('');
+  const refresh = () => {
+    setRevision(n => n + 1);
+    setWorktreeRevision(n => n + 1);
+    setListRevision(n => n + 1);
+  };
+  const repos = useQuery('repos', {}, listRevision);
+  const roots = repos?.value?.roots ?? [];
+  const preferred = chosen ?? repos?.value?.preferred;
+  const root = preferred && roots.includes(preferred) ? preferred : roots[0];
+  useEffect(() => {
+    const listener = ({ data }: MessageEvent) => {
+      if (data?.event !== 'refresh') return;
+      if (data.all || !Array.isArray(data.roots)) { refresh(); return; }
+      if (data.list) setListRevision(n => n + 1);
+      const refsMayHaveChanged = data.roots.includes(root);
+      if (refsMayHaveChanged) setRevision(n => n + 1);
+      if (refsMayHaveChanged || data.worktree) setWorktreeRevision(n => n + 1);
+    };
+    window.addEventListener('message', listener);
+    return () => window.removeEventListener('message', listener);
+  }, [root]);
+  const sidebar = useQuery('sidebarLayout', root ? { root } : null, 0);
+  return (
+    <>
+      <header>
+        <strong>Hunkmunk</strong>
+        <div className="divider" />
+        {root ? (
+          <select
+            aria-label="Repository"
+            title={root}
+            value={root}
+            onChange={(e) => {
+              const selected = e.target.value;
+              choose(selected);
+              setSelectionError('');
+              void rpc('selectRepository', { root: selected }).catch(error => setSelectionError(error.message));
+            }}
+          >
+            {roots.map((path) => (
+              <option value={path} key={path}>
+                {roots.length === 1 ? basename(path) : path}
+              </option>
+            ))}
+          </select>
+        ) : null}
+        <button className="refresh" onClick={refresh}>
+          Refresh
+        </button>
+      </header>
+      {selectionError && <p role="alert">{selectionError}</p>}
+      {repos?.error || sidebar?.error ? (
+        <p role="alert">{repos?.error || sidebar?.error}</p>
+      ) : root && sidebar?.value ? (
+        <Repo worktreeRevision={worktreeRevision} sidebarLayout={sidebar.value} key={root} root={root} revision={revision} refresh={refresh} />
+      ) : (
+        <p className="empty">
+          {root ? 'Loading repository…' : repos ? 'Open a workspace folder containing a Git repository.' : 'Finding repositories…'}
+        </p>
+      )}
+    </>
+  );
+}
+createRoot(document.getElementById('root')!).render(<App />);

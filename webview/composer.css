@@ -1,0 +1,32 @@
+.composer {
+  display: grid;
+  gap: 6px;
+  flex: none;
+  padding: 10px 14px;
+  border-top: 1px solid var(--edge);
+  background: var(--side);
+}
+.composer label { font-weight: 600; }
+.composer-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+.composer-heading label:last-child { display: flex; align-items: center; gap: 4px; font-weight: normal; }
+.composer input[type="text"], .composer textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--vscode-input-border, var(--edge));
+  border-radius: 2px;
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  font: inherit;
+}
+.composer textarea { resize: vertical; max-height: 20vh; }
+.composer input:focus, .composer textarea:focus { outline: 1px solid var(--vscode-focusBorder); }
+.composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.composer-actions small { color: var(--subtle); }
+.composer-actions button {
+  padding: 5px 12px;
+  border-radius: 3px;
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+.composer-actions button:hover:enabled { background: var(--vscode-button-hoverBackground); }

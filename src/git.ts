@@ -1,0 +1,232 @@
+import { createInterface } from 'node:readline';
+import { createHash } from 'node:crypto';
+import { spawn, execFile } from 'node:child_process';
+import { constants } from 'node:fs';
+import { lstat, open, readlink, realpath } from 'node:fs/promises';
+import * as path from 'node:path';
+import type { Change, Commit } from './types';
+
+const diffLimit = 512 * 1024;
+const diffTooLarge = 'Diff exceeds the preview limit (512 KiB).';
+const diffOptions = ['--no-ext-diff', '--no-textconv', '--no-color', '--find-renames', '--unified=3'];
+const queues = new Map<string, Promise<void>>();
+
+export function git(root: string, args: string[], maxBuffer = 16 * 1024 * 1024, timeout = 30_000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile('git', ['--literal-pathspecs', '-c', 'color.ui=false', ...args], {
+      cwd: root, encoding: 'utf8', maxBuffer, timeout, windowsHide: true,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' }
+    }, (error, stdout, stderr) => {
+      if (!error) return resolve(stdout);
+      if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' && maxBuffer === diffLimit) {
+        return resolve(diffTooLarge);
+      }
+      reject(new Error(stderr.trim() || stdout.trim() || error.message));
+    });
+  });
+}
+
+// Walk only commit IDs until the target is reached. The graph can then load
+// a bounded window in its normal all-branches order, even for a very old tip.
+async function historyOffset(root: string, target: string, limit: number): Promise<number> {
+  const scan = spawn('git', ['rev-list', '--all', '--topo-order', '--'], {
+    cwd: root, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 30_000
+  });
+  let errorText = '';
+  scan.stderr.setEncoding('utf8').on('data', text => { errorText += text; });
+  const finished = new Promise<Error | null>(resolve => {
+    scan.once('error', resolve);
+    scan.once('close', code => resolve(code === 0 ? null : new Error(errorText.trim() || 'Git history scan stopped.')));
+  });
+  const lines = createInterface({ input: scan.stdout, crlfDelay: Infinity });
+  let index = 0;
+  try {
+    for await (const hash of lines) {
+      if (hash === target) return Math.max(0, index - Math.min(20, limit - 1));
+      index++;
+    }
+    throw await finished ?? new Error('Branch tip is no longer in history. Refresh and try again.');
+  } finally {
+    lines.close();
+    scan.kill();
+  }
+}
+
+export async function lastCommitMessage(root: string): Promise<{ head: string; message: string }> {
+  const text = await git(root, ['log', '-1', '--no-show-signature', '--no-notes', '--format=format:%H%x00%B', 'HEAD', '--']);
+  const separator = text.indexOf('\0');
+  return { head: text.slice(0, separator), message: text.slice(separator + 1) };
+}
+
+export async function history(root: string, limit: number, target?: string): Promise<Commit[]> {
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('Invalid history limit.');
+  const offset = target ? await historyOffset(root, target, limit) : 0;
+  return logRows(root, ['--skip=' + offset, '--all', '--topo-order', '--decorate=short'], limit);
+}
+
+// A small HEAD-only walk can paint real graph rows without peeling every tag.
+// The all-ref query remains authoritative for graph order and decorations.
+export function recentHistory(root: string): Promise<Commit[]> {
+  return logRows(root, ['HEAD', '--first-parent', '--no-decorate'], 40, false);
+}
+
+async function logRows(root: string, revisions: string[], limit: number, decorations = true): Promise<Commit[]> {
+  const output = await git(root, ['log', ...revisions, '-z',
+    '--no-show-signature', '--no-notes', '--format=%H%x00%P%x00' + (decorations ? '%D' : '') + '%x00%an%x00%aI%x00%s', '-n', String(limit), '--']);
+  const fields = output.split('\0');
+  const commits: Commit[] = [];
+  for (let i = 0; i + 5 < fields.length; i += 6) {
+    const [hash, parentList, refs, author, date, subject] = fields.slice(i, i + 6);
+    commits.push({ hash, parents: parentList.split(' ').filter(Boolean), refs, author, date, subject });
+  }
+  return commits;
+}
+
+const conflicts = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
+export async function status(root: string): Promise<Change[]> {
+  const output = await git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--renames']);
+  const records = output.split('\0');
+  const changes: Change[] = [];
+  for (let i = 0; i < records.length - 1; i++) {
+    const item = records[i];
+    const xy = item.slice(0, 2);
+    const file = item.slice(3);
+    if (xy === '??' || conflicts.has(xy)) {
+      changes.push({ path: file, status: xy, group: xy === '??' ? 'unstaged' : 'conflict' });
+      continue;
+    }
+    const source = /[RC]/.test(xy) ? records[++i] : undefined;
+    for (const [side, group] of [[xy[0], 'staged'], [xy[1], 'unstaged']] as const) {
+      if (side !== ' ') changes.push({
+        path: file, status: side, group, ...(/[RC]/.test(side) ? { oldPath: source } : {})
+      });
+    }
+  }
+  return changes;
+}
+
+async function firstParent(root: string, hash: string): Promise<string | undefined> {
+  if (!/^(?:[\da-f]{40}|[\da-f]{64})$/.test(hash)) throw new Error('Invalid commit hash.');
+  const lineage = (await git(root, ['rev-list', '--parents', '-n', '1', hash, '--'])).trim().split(' ');
+  return lineage[1];
+}
+
+async function comparison(root: string, hash: string): Promise<string[]> {
+  return [await firstParent(root, hash) ?? '--root', hash];
+}
+
+async function amendBase(root: string, head: string): Promise<string> {
+  // Git recognizes the empty tree even when it is absent from the object database.
+  return await firstParent(root, head) ?? createHash(head.length === 64 ? 'sha256' : 'sha1').update('tree 0\0').digest('hex');
+}
+
+export async function files(root: string, hash: string): Promise<Change[]> {
+  const output = await git(root, ['diff-tree', '--no-commit-id', '-r', '-M', '--name-status', '-z',
+    ...await comparison(root, hash), '--']);
+  return parseNameStatus(output, 'commit');
+}
+
+function parseNameStatus(output: string, group: 'commit' | 'staged'): Change[] {
+  const fields = output.split('\0');
+  const changes: Change[] = [];
+  for (let i = 0; i < fields.length - 1;) {
+    const kind = fields[i++][0];
+    const first = fields[i++];
+    const renamed = kind === 'R' || kind === 'C';
+    changes.push({ path: renamed ? fields[i++] : first, ...(renamed ? { oldPath: first } : {}),
+      status: kind, group });
+  }
+  return changes;
+}
+
+async function stagedAgainst(root: string, base: string): Promise<Change[]> {
+  const output = await git(root, ['diff', '--cached', '--find-renames', '--diff-filter=u', '--name-status', '-z', base, '--']);
+  return parseNameStatus(output, 'staged');
+}
+
+export async function amendStaged(root: string, head: string): Promise<Change[]> {
+  return stagedAgainst(root, await amendBase(root, head));
+}
+
+function paths(change: Change): string[] {
+  const names = change.oldPath ? [change.oldPath, change.path] : [change.path];
+  for (const name of names) {
+    const parts = name.split(process.platform === 'win32' ? /[\\/]/ : '/');
+    if (path.isAbsolute(name) || name.includes('\0') || parts.some(p => !p || p === '.' || p === '..' || p.toLowerCase() === '.git')) {
+      throw new Error('Invalid repository path.');
+    }
+  }
+  return names;
+}
+
+async function untrackedDiff(root: string, name: string): Promise<string> {
+  const file = path.resolve(root, name);
+  const relativeParent = path.relative(await realpath(root), await realpath(path.dirname(file)));
+  if (relativeParent.split(path.sep)[0] === '..' || path.isAbsolute(relativeParent)) throw new Error('File is outside the repository.');
+  const stat = await lstat(file);
+  let data: Buffer;
+  if (stat.isSymbolicLink()) {
+    data = Buffer.from(await readlink(file));
+  } else {
+    if (!stat.isFile()) return 'Preview is only available for regular files and symbolic links.';
+    if (stat.size > diffLimit) return diffTooLarge;
+    const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    try {
+      const buffer = Buffer.alloc(diffLimit + 1);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      if (bytesRead > diffLimit) return diffTooLarge;
+      data = buffer.subarray(0, bytesRead);
+    } finally { await handle.close(); }
+  }
+  if (data.includes(0)) return 'Binary file added.';
+  if (!data.length) return 'Empty file added.';
+  const content = data.toString('utf8');
+  const lines = content.replace(/\n$/, '').split('\n');
+  return [`@@ -0,0 +1,${lines.length} @@`, ...lines.map(line => '+' + line),
+    ...(content.endsWith('\n') ? [] : ['\\ No newline at end of file'])].join('\n');
+}
+
+export async function diff(root: string, change: Change, hash?: string): Promise<string> {
+  const names = paths(change);
+  if (change.group === 'commit') {
+    if (!hash) throw new Error('Select a commit.');
+    return git(root, ['diff-tree', '--no-commit-id', '-r', '-p', ...diffOptions,
+      ...await comparison(root, hash), '--', ...names], diffLimit);
+  }
+  if (change.group === 'conflict') return 'This file has a merge conflict. Resolve it in your editor.';
+  if (change.status === '??') return untrackedDiff(root, change.path);
+  const base = change.group === 'staged' && hash ? [await amendBase(root, hash)] : [];
+  return git(root, ['diff', ...diffOptions, ...(change.group === 'staged' ? ['--cached', ...base] : []),
+    '--', ...names], diffLimit);
+}
+
+async function updateIndex(root: string, action: 'stage' | 'unstage', change?: Change, amendHead?: string): Promise<void> {
+  if (change && change.group !== (action === 'stage' ? 'unstaged' : 'staged')) throw new Error('Invalid staging action.');
+  const current = await status(root);
+  if (amendHead && (await git(root, ['rev-parse', '--verify', 'HEAD'])).trim() !== amendHead) {
+    throw new Error('HEAD changed. Reopen Amend last commit to review the new commit.');
+  }
+  const base = amendHead && action === 'unstage' ? await amendBase(root, amendHead) : undefined;
+  const candidates = base && change ? await stagedAgainst(root, base) : current;
+  if (change && !candidates.some(item => item.path === change.path && item.oldPath === change.oldPath &&
+      item.status === change.status && item.group === change.group)) {
+    throw new Error('The selected file changed. Refresh and try again.');
+  }
+  if (!change && current.some(item => item.group === 'conflict')) {
+    throw new Error('Resolve conflicts before changing the entire index.');
+  }
+  const names = change ? paths(change) : ['.'];
+  if (action === 'stage') await git(root, ['add', '-A', '--', ...names]);
+  else await git(root, ['reset', '-q', ...(base ? [base] : []), '--', ...names]);
+}
+
+export async function mutate(root: string, action: 'stage' | 'unstage', change?: Change, amendHead?: string): Promise<void> {
+  return withRepositoryWrite(root, () => updateIndex(root, action, change, amendHead));
+}
+
+export async function withRepositoryWrite(root: string, work: () => Promise<void>): Promise<void> {
+  const previous = queues.get(root) ?? Promise.resolve();
+  const next = previous.catch(() => {}).then(work);
+  queues.set(root, next);
+  try { await next; } finally { if (queues.get(root) === next) queues.delete(root); }
+}

@@ -1,0 +1,89 @@
+import { useEffect, useRef, useState } from 'react';
+import type { Change, Commit, Operation, RepositoryInfo, SidebarChange, SidebarLayout } from '../src/types';
+
+type Root = { root: string };
+type Methods = {
+  repos: [{}, { roots: string[]; preferred?: string }];
+  selectRepository: [Root, void];
+  recentHistory: [Root, Commit[]];
+  history: [Root & { limit: number; target?: string }, Commit[]];
+  status: [Root, Change[]];
+  info: [Root, RepositoryInfo];
+  lastCommitMessage: [Root, { head: string; message: string }];
+  amendStaged: [Root & { head: string }, Change[]];
+  sidebarLayout: [Root, SidebarLayout];
+  saveSidebar: [Root & SidebarChange, void];
+  operate: [Root & { op: Operation }, void];
+  copy: [Root & { text: string }, void];
+  files: [Root & { hash: string }, Change[]];
+  diff: [Root & { change: Change; hash?: string }, string];
+  stage: [Root & { change?: Change; amendHead?: string }, void];
+  unstage: [Root & { change?: Change; amendHead?: string }, void];
+};
+type Preferences = {
+  drafts?: Record<string, { summary: string; body: string }>;
+  height?: number;
+  width?: number;
+};
+declare function acquireVsCodeApi(): {
+  postMessage(message: unknown): void;
+  getState(): Preferences | undefined;
+  setState(state: Preferences): void;
+};
+const vscode = acquireVsCodeApi();
+if (vscode.getState() === undefined) vscode.setState({});
+export const preferences = () => vscode.getState() ?? {};
+export function remember(update: Preferences) {
+  vscode.setState({ ...preferences(), ...update });
+}
+
+let sequence = 0;
+const pending = new Map<number, (reply: { error?: string; result?: unknown }) => void>();
+window.addEventListener('message', ({ data }) => {
+  if (!data || !Number.isInteger(data.id)) return;
+  pending.get(data.id)?.(data);
+  pending.delete(data.id);
+});
+
+export function rpc<M extends keyof Methods>(method: M, params: Methods[M][0]): Promise<Methods[M][1]> {
+  return new Promise((resolve, reject) => {
+    const id = ++sequence;
+    pending.set(id, (reply) =>
+      reply.error ? reject(new Error(reply.error)) : resolve(reply.result as Methods[M][1]),
+    );
+    vscode.postMessage({ id, method, params });
+  });
+}
+
+// A result belongs to the selection that requested it, even if Git replies out of order.
+export function useQuery<M extends keyof Methods>(method: M, params: Methods[M][0] | null, revision: number) {
+  const key = params && JSON.stringify(params);
+  const [response, setResponse] = useState<{ key: string; value?: Methods[M][1]; error?: string }>();
+  const request = useRef<() => void>(() => {});
+  useEffect(() => {
+    if (!key) return;
+    let current = true;
+    let running = false;
+    let again = false;
+    // Refresh storms should neither launch overlapping Git walks nor discard
+    // every completed page while waiting for a quiet workspace.
+    const load = async () => {
+      if (running) { again = true; return; }
+      running = true;
+      do {
+        again = false;
+        try {
+          const value = await rpc(method, JSON.parse(key));
+          if (current) setResponse({ key, value });
+        } catch (error) {
+          if (current) setResponse({ key, error: error instanceof Error ? error.message : String(error) });
+        }
+      } while (current && again);
+      running = false;
+    };
+    request.current = load;
+    return () => { current = false; request.current = () => {}; };
+  }, [method, key]);
+  useEffect(() => { request.current(); }, [method, key, revision]);
+  return response?.key === key ? response : undefined;
+}

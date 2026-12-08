@@ -1,0 +1,80 @@
+{
+  "name": "hunkmunk",
+  "displayName": "Hunkmunk",
+  "description": "Browse Git history, inspect diffs and stage local changes in one editor.",
+  "publisher": "hunkmunk-local",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "vscode": "^1.95.0",
+    "node": ">=20.19.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Visualization"
+  ],
+  "main": "./dist/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "hunkmunk.openRepository",
+        "category": "Hunkmunk",
+        "title": "Open Repository"
+      },
+      {
+        "command": "hunkmunk.openSeparate",
+        "category": "Hunkmunk",
+        "title": "Open in Separate Window by Default"
+      },
+      {
+        "command": "hunkmunk.resetWindowPreference",
+        "category": "Hunkmunk",
+        "title": "Use Active Editor Group by Default"
+      }
+    ],
+    "menus": {
+      "editor/title/context": [
+        {
+          "command": "hunkmunk.openSeparate",
+          "when": "activeWebviewPanelId == 'hunkmunk.repository' && !isAuxiliaryWindowFocusedContext",
+          "group": "7_new_window"
+        },
+        {
+          "command": "hunkmunk.resetWindowPreference",
+          "when": "activeWebviewPanelId == 'hunkmunk.repository' && isAuxiliaryWindowFocusedContext",
+          "group": "7_new_window"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "build": "npm run typecheck && node scripts/build.mjs",
+    "watch": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "demo": "node scripts/demo.mjs",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "vscode:prepublish": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/vscode": "1.95.0",
+    "esbuild": "^0.25.12",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "tsx": "^4.21.0",
+    "typescript": "~5.9.3"
+  },
+  "activationEvents": [
+    "onWebviewPanel:hunkmunk.repository"
+  ]
+}

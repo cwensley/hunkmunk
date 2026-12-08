@@ -1,0 +1,150 @@
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { amendStaged, history, recentHistory, status, files, diff, mutate } from '../src/git';
+
+function repository(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), 'hunkmunk-test-'));
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'commit.gpgSign=false', ...args], { cwd: root, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.name', 'Test Author');
+  git('config', 'user.email', 'author@example.test');
+  git('config', 'core.autocrlf', 'false');
+  const write = (name: string, contents: string) => writeFileSync(join(root, name), contents);
+  return { root, git, write };
+}
+
+test('whole-file staging distinguishes the index, working tree, and unborn HEAD', async t => {
+  const { root, git, write } = repository(t);
+  assert.deepEqual(await history(root, 20), []);
+  const name = process.platform === 'win32' ? 'file [1].txt' : 'file [1]\nü.txt';
+  write(name, 'first\n');
+  let [entry] = await status(root);
+  assert.match(await diff(root, entry), /\+first/);
+  await mutate(root, 'stage', entry);
+  write(name, 'second\n');
+  const entries = await status(root);
+  const staged = entries.find(c => c.group === 'staged')!;
+  const unstaged = entries.find(c => c.group === 'unstaged')!;
+  assert.match(await diff(root, staged), /\+first/);
+  assert.match(await diff(root, unstaged), /-first\n\+second/);
+  await mutate(root, 'unstage', staged);
+  assert.equal(readFileSync(join(root, name), 'utf8'), 'second\n');
+  assert.equal((await status(root))[0].status, '??');
+  await mutate(root, 'stage');
+  git('commit', '-qm', 'root');
+  const [commit] = await history(root, 10);
+  assert.deepEqual(commit.parents, []);
+  [entry] = await files(root, commit.hash);
+  assert.equal(entry.path, name);
+  assert.match(await diff(root, entry, commit.hash), /\+second/);
+  rmSync(join(root, name));
+  await mutate(root, 'stage', (await status(root))[0]);
+  assert.equal((await status(root))[0].group, 'staged');
+  await mutate(root, 'unstage');
+  assert.equal((await status(root))[0].status, 'D');
+});
+
+test('history and diffs compare a merge against its first parent and preserve rename paths', async t => {
+  const { root, git, write } = repository(t);
+  write('old', 'same content\n');
+  git('add', '.'); git('commit', '-qm', 'start');
+  git('switch', '-qc', 'topic'); git('mv', 'old', 'new');
+  git('commit', '-qm', 'rename'); git('switch', '-q', 'main');
+  write('other', 'main content\n');
+  git('add', '.'); git('commit', '-qm', 'main work');
+  git('merge', '-q', '--no-ff', 'topic', '-m', 'join');
+  const [merge] = await history(root, 1);
+  const [preview] = await recentHistory(root);
+  assert.deepEqual(preview, { ...merge, refs: '' });
+  assert.equal(merge.parents.length, 2);
+  const changed = await files(root, merge.hash);
+  assert.deepEqual(changed, [{ path: 'new', oldPath: 'old', status: 'R', group: 'commit' }]);
+  assert.match(await diff(root, changed[0], merge.hash), /rename from old/);
+  const [amending] = await amendStaged(root, merge.hash);
+  assert.deepEqual(amending, { ...changed[0], group: 'staged' });
+  assert.match(await diff(root, amending, merge.hash), /rename from old/);
+  git('mv', 'new', 'renamed');
+  const [renamed] = await status(root);
+  await mutate(root, 'unstage', renamed);
+  assert.equal(git('ls-files', '--', 'new'), 'new');
+  assert.equal(readFileSync(join(root, 'renamed'), 'utf8'), 'same content\n');
+});
+
+test('amend shows the combined index against the parent and leaves working edits separate', async t => {
+  const { root, git, write } = repository(t);
+  write('overlap', 'parent\n');
+  write('removed', 'gone\n');
+  git('add', '.'); git('commit', '-qm', 'parent');
+  git('rm', '-q', 'removed');
+  write('overlap', 'committed\n');
+  write('added', 'original addition\n');
+  git('add', '.'); git('commit', '-qm', 'amend target');
+  const head = git('rev-parse', 'HEAD');
+  write('overlap', 'indexed\n');
+  write('extra', 'new addition\n');
+  git('add', '.');
+  write('overlap', 'working\n');
+  const staged = await amendStaged(root, head);
+  assert.deepEqual(staged.map(c => [c.path, c.status]), [['added', 'A'], ['extra', 'A'], ['overlap', 'M'], ['removed', 'D']]);
+  assert.match(await diff(root, staged[2], head), /-parent\n\+indexed/);
+  const working = (await status(root)).find(c => c.group === 'unstaged')!;
+  assert.match(await diff(root, working), /-indexed\n\+working/);
+  write('overlap', 'parent\n');
+  git('add', 'overlap');
+  assert.ok(!(await amendStaged(root, head)).some(c => c.path === 'overlap'));
+  await mutate(root, 'unstage', staged[0], head);
+  assert.equal(readFileSync(join(root, 'added'), 'utf8'), 'original addition\n');
+  assert.ok(!(await amendStaged(root, head)).some(c => c.path === 'added'));
+  await mutate(root, 'stage', (await status(root)).find(c => c.path === 'added' && c.group === 'unstaged')!, head);
+  assert.ok((await amendStaged(root, head)).some(c => c.path === 'added'));
+});
+
+test('root amend can unstage and restage the whole snapshot', async t => {
+  const { root, git, write } = repository(t);
+  write('first', 'root contents\n');
+  git('add', '.'); git('commit', '-qm', 'first');
+  const head = git('rev-parse', 'HEAD');
+  const [first] = await amendStaged(root, head);
+  assert.equal(first.status, 'A');
+  assert.match(await diff(root, first, head), /\+root contents/);
+  await mutate(root, 'unstage', undefined, head);
+  assert.deepEqual(await amendStaged(root, head), []);
+  assert.equal(readFileSync(join(root, 'first'), 'utf8'), 'root contents\n');
+  await mutate(root, 'stage', undefined, head);
+  assert.deepEqual(await status(root), []);
+  git('commit', '--allow-empty', '-qm', 'new head');
+  await assert.rejects(mutate(root, 'unstage', undefined, head), /HEAD changed/);
+});
+
+test('binary and oversized files have bounded previews and failed mutations report Git errors', async t => {
+  const { root, write } = repository(t);
+  write('binary', 'a\0b');
+  write('large', 'x'.repeat(600_000));
+  const changes = await status(root);
+  assert.match(await diff(root, changes.find(c => c.path === 'binary')!), /binary/i);
+  assert.match(await diff(root, changes.find(c => c.path === 'large')!), /limit/);
+  write('.git/index.lock', '');
+  await assert.rejects(mutate(root, 'stage'), /index.lock/);
+  assert.ok((await status(root)).every(c => c.group === 'unstaged'));
+});
+
+test('unresolved conflicts are shown and batch staging preserves the conflict', async t => {
+  const { root, git, write } = repository(t);
+  write('note', 'original\n');
+  git('add', '.'); git('commit', '-qm', 'start');
+  git('switch', '-qc', 'topic');
+  write('note', 'topic\n'); git('commit', '-qam', 'topic');
+  git('switch', '-q', 'main');
+  write('note', 'main\n'); git('commit', '-qam', 'main');
+  assert.throws(() => git('merge', 'topic'));
+  const [entry] = await status(root);
+  assert.equal(entry.group, 'conflict');
+  assert.match(await diff(root, entry), /conflict/);
+  await assert.rejects(mutate(root, 'stage'), /conflicts/);
+  assert.equal((await status(root))[0].group, 'conflict');
+});

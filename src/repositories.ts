@@ -1,0 +1,72 @@
+import * as vscode from 'vscode';
+import { execFile } from 'node:child_process';
+import { normalize } from 'node:path';
+import { promisify } from 'node:util';
+
+const exec = promisify(execFile);
+
+// The built-in Git extension also discovers nested repositories and watches
+// the index and refs, including metadata stored outside a linked worktree.
+interface Repository {
+  rootUri: vscode.Uri;
+  state: { onDidChange: vscode.Event<void> };
+}
+
+interface GitApi {
+  repositories: Repository[];
+  onDidOpenRepository: vscode.Event<Repository>;
+  onDidCloseRepository: vscode.Event<Repository>;
+}
+
+interface GitExports { getAPI(version: 1): GitApi }
+
+export class Repositories implements vscode.Disposable {
+  private disposables: vscode.Disposable[] = [];
+  private subscriptions = new Map<Repository, vscode.Disposable>();
+  private api?: GitApi;
+
+  async initialize(listChanged: () => void, stateChanged: (root: string) => void) {
+    if (!vscode.workspace.isTrusted) return;
+    const extension = vscode.extensions.getExtension<GitExports>('vscode.git');
+    if (!extension) return;
+    const git = await extension.activate();
+    this.api = git.getAPI(1);
+    const observe = (repo: Repository) => {
+      this.subscriptions.get(repo)?.dispose();
+      this.subscriptions.set(repo, repo.state.onDidChange(() => stateChanged(normalize(repo.rootUri.fsPath))));
+    };
+    this.api.repositories.forEach(observe);
+    this.disposables.push(this.api.onDidOpenRepository(repo => { observe(repo); listChanged(); }),
+      this.api.onDidCloseRepository(repo => {
+        this.subscriptions.get(repo)?.dispose();
+        this.subscriptions.delete(repo);
+        listChanged();
+      }));
+  }
+
+  async roots(): Promise<string[]> {
+    // Workspace roots take priority over submodules reported by Git discovery.
+    const roots = new Set<string>();
+    for (const folder of vscode.workspace.workspaceFolders ?? []) {
+      if (folder.uri.scheme !== 'file') continue;
+      try {
+        const { stdout } = await exec('git', ['rev-parse', '--show-toplevel'], { cwd: folder.uri.fsPath });
+        roots.add(normalize(stdout.replace(/\r?\n$/, '')));
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('Git could not be started. Install Git and make sure it is on PATH.');
+        if (!String(err).includes('not a git repository')) throw err;
+      }
+    }
+    const discovered = (this.api?.repositories ?? [])
+      .filter(repo => repo.rootUri.scheme === 'file')
+      .map(repo => normalize(repo.rootUri.fsPath))
+      .sort();
+    for (const root of discovered) roots.add(root);
+    return [...roots];
+  }
+
+  dispose() {
+    this.disposables.forEach(item => item.dispose());
+    this.subscriptions.forEach(item => item.dispose());
+  }
+}
