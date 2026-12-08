@@ -14,6 +14,14 @@ export interface Submodule {
   initialized: boolean;
 }
 
+export interface Worktree {
+  path: string;
+  name: string;
+  revision: string;
+  current: boolean;
+  prunable: boolean;
+}
+
 export interface HistoryPage {
   offset: number;
   commits: Commit[];

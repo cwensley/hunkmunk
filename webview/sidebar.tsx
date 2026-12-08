@@ -110,6 +110,7 @@ export function Toolbar({
 }
 
 export function Sidebar({
+  openWorktree,
   openSubmodule,
   modules,
   branchStates,
@@ -131,6 +132,7 @@ export function Sidebar({
   changeCount,
 }: Actions & {
   root: string;
+  openWorktree: (path: string) => void;
   openSubmodule: (path: string) => void;
   modules?: { value?: Submodule[]; error?: string };
   branchStates: Map<string, BranchStatus>;
@@ -147,6 +149,9 @@ export function Sidebar({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [openNodes, setOpenNodes] = useState(() => new Set(initialLayout.expanded));
+  // Existing saved layouts predate Worktrees, so remember its collapsed state.
+  const showWorktrees = !openNodes.has('worktrees:collapsed');
+  const worktrees = useQuery('worktrees', showWorktrees ? { root } : null, revision);
   const [pins, setPins] = useState(() => new Set(initialLayout.pinnedBranches));
   const [order, setOrder] = useState(initialLayout.branchOrder);
   const activity = useQuery('branchActivity', order === 'commit' || (order === 'recent' && info?.head)
@@ -322,6 +327,24 @@ export function Sidebar({
             {Object.entries(branchOrders).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
+        <details className="tree-section" open={showWorktrees}>
+          <summary onClick={e => toggleNode(e, 'worktrees:collapsed')}>Worktrees</summary>
+          {showWorktrees && <div className="tree-children">
+            {worktrees?.error ? <p role="alert">{worktrees.error}</p> : !worktrees?.value
+              ? <p className="empty">Loading worktrees…</p>
+              : worktrees.value.map(entry => {
+                const open = () => openWorktree(entry.path);
+                return <button key={entry.path} className={'worktree-row' + (entry.current ? ' current' : '')}
+                  disabled={entry.prunable}
+                  title={entry.path + '\n' + entry.revision + (entry.prunable ? '\nWorktree folder is unavailable' : '\nDouble-click to open in a new VS Code window')}
+                  {...menus.bindings(entry.name, [{ label: 'Open in New Window', run: open }])}
+                  onDoubleClick={open} onClick={e => { if (e.detail === 0) open(); }}>
+                  <span>{entry.name}</span>
+                  <small>{[entry.current && 'Current', entry.prunable && 'Unavailable', entry.revision].filter(Boolean).join(' · ')}</small>
+                </button>;
+              })}
+          </div>}
+        </details>
         {activity?.error && <p role="alert">{activity.error}</p>}
         {error ? (
           <p role="alert">{error}</p>

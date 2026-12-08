@@ -31,6 +31,8 @@ The sample tracks a local bare repository named `origin`. You can complete this 
 
 Right-click **Remotes** and choose **Fetch All Remotes** to run `git fetch --all`. With multiple remotes, the same action appears in the **Fetch** dropdown.
 
+**Worktrees** appears at the top of the branches tree. Each entry shows its folder and checked-out branch or detached commit. Double-click an entry, or focus it and press Enter, to open that folder in a new VS Code window.
+
 Scroll down in the commit graph to load older commits automatically. Click a local or remote branch to select its tip in the graph. For an older tip, Hunkmunk loads the surrounding commits. **Back to latest** returns to the newest history.
 
 The graph defaults to **Date order**, using commit dates while keeping children above their parents. Choose **Topological order** in the graph header to keep parallel lines of development grouped together. Hunkmunk remembers the order for the workspace.

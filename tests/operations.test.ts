@@ -1,7 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { branchActivity, editLocalBranch, localBranchStatus, operate, repositoryInfo, branchDeletionStatus } from '../src/operations';
@@ -10,6 +10,7 @@ import { history, lastCommitMessage, mutate } from '../src/git';
 import { graphBranchLabels } from '../webview/graphRefs';
 import { buildBranchTree } from '../webview/branchTree';
 import { describeBranches } from '../webview/branchStatus';
+import { openableWorktree, worktrees } from '../src/worktrees';
 
 function setup(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'hunkmunk-operations-'));
@@ -30,6 +31,35 @@ function setup(t: TestContext) {
   const write = (name: string, value: string) => writeFileSync(join(root, name), value);
   return { dir, git, root, bare, identity, write };
 }
+
+test('worktree navigation lists sibling checkouts and opens only a registered, available folder', async t => {
+  const { root, dir, git, bare } = setup(t);
+  git(root, 'commit', '-q', '--allow-empty', '-m', 'initial');
+  const primary = realpathSync(root);
+  const linked = join(realpathSync(dir), 'release candidate');
+  const detached = join(realpathSync(dir), 'review');
+  git(root, 'worktree', 'add', '-q', '-b', 'release/next', linked);
+  git(root, 'worktree', 'add', '-q', '--detach', detached);
+  git(root, 'worktree', 'lock', linked);
+  const entries = await worktrees(linked);
+  assert.equal(entries.length, 3);
+  assert.deepEqual(entries.find(w => w.current), {
+    path: linked, name: 'release candidate', revision: 'release/next', current: true, prunable: false,
+  });
+  assert.equal(entries.find(w => w.path === primary)?.revision, 'main');
+  assert.match(entries.find(w => w.path === detached)!.revision, /^Detached HEAD · [0-9a-f]{8}$/);
+  assert.equal(await openableWorktree(root, linked), linked);
+  assert.equal(await openableWorktree(linked, primary), primary);
+  assert.equal(await openableWorktree(linked, detached), detached);
+  assert.deepEqual(await worktrees(bare), []);
+  await assert.rejects(openableWorktree(linked, bare), /no longer available/);
+  rmSync(detached, { recursive: true });
+  assert.equal((await worktrees(root)).find(w => w.path === detached)?.prunable, true);
+  await assert.rejects(openableWorktree(root, detached), /no longer available/);
+  rmSync(linked, { recursive: true });
+  git(dir, 'init', '-q', linked);
+  await assert.rejects(openableWorktree(root, linked), /no longer a worktree/);
+});
 
 test('commit takes the staged snapshot and push publishes exactly one branch with upstream', async t => {
   const { root, bare, git, write } = setup(t);

@@ -496,6 +496,15 @@ time {
 .tree-children {
   margin-inline-start: 12px;
 }
+.worktree-row span,
+.worktree-row small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.worktree-row small { color: var(--subtle); }
+.worktree-row.current span { font-weight: 600; }
 .remote-empty {
   padding-left: 19px;
 }

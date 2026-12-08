@@ -6,6 +6,7 @@ import { discard, formerSubmodulePaths, prepareDiscard } from './discard';
 import { Repositories } from './repositories';
 import { columns, PanelPlacement, type Layout } from './panelPlacement';
 import { isInside, moduleParent, openableSubmodule, submodules } from './submodules';
+import { openableWorktree, worktrees } from './worktrees';
 import { branchActivity, branchDeletionStatus, editLocalBranch, localBranchStatus, operate, repositoryInfo, type BranchEdit } from './operations';
 import { branchOrders, unmergedDeleteTarget, type BranchOrder, type Change, type Operation, type SidebarLayout } from './types';
 
@@ -172,6 +173,15 @@ export function activate(context: vscode.ExtensionContext) {
       const root = params.root;
       if (typeof root !== 'string' || !allowed.has(root)) throw new Error('Open a repository in this workspace.');
       switch (method) {
+        case 'worktrees': return worktrees(root);
+        case 'openWorktree': {
+          if (typeof params.path !== 'string') throw new Error('Select a worktree.');
+          const folder = await openableWorktree(root, params.path);
+          if (!closed && allowed.has(root) && vscode.workspace.isTrusted) {
+            await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(folder), { forceNewWindow: true });
+          }
+          return;
+        }
         case 'submodules': return submodules(root);
         case 'openSubmodule': {
           if (!validPath(params.path)) throw new Error('Select a submodule.');

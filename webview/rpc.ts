@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Change, Commit, HistoryOrder, HistoryPage, LocalBranchStatus, Operation, RepositoryInfo, SidebarChange, SidebarLayout, Submodule } from '../src/types';
+import type { Change, Commit, HistoryOrder, HistoryPage, LocalBranchStatus, Operation, RepositoryInfo, SidebarChange, SidebarLayout, Submodule, Worktree } from '../src/types';
 
 type Root = { root: string };
 type Methods = {
   layoutChanged: [{}, void];
   repos: [{}, { roots: string[]; preferred?: string; historyOrder: HistoryOrder }];
+  worktrees: [Root, Worktree[]];
+  openWorktree: [Root & { path: string }, void];
   submodules: [Root, Submodule[]];
   openSubmodule: [Root & { path: string }, void];
   setHistoryOrder: [Root & { order: HistoryOrder }, void];
