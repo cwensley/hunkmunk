@@ -8,11 +8,17 @@ Install Git 2.28 or later and Node.js 20.19 or later. Open this project folder i
 
 1. In **Run and Debug**, select **Hunkmunk: Try sample repository** and press **F5**.
 2. VS Code builds the extension, prepares the sample, and opens a second window. In that window, open the Command Palette and run **Hunkmunk: Open Repository**. The extension uses Git in trusted workspaces.
-3. Select **Merge the field checklist** in the graph. Its file list shows the checklist introduced relative to the first parent. Select the checklist to see its diff.
-4. Open **Local Changes**. Select `guide.md` under **Staged** to see the GPS edit, then select it under **Unstaged** to see the weather edit. Stage the weather edit and inspect the staged diff again.
+3. Select **Merge the field checklist** in the graph. Its file tree shows the checklist introduced relative to the first parent. Select the checklist to see its diff. In both History and Local Changes, folders start expanded and can be collapsed.
+4. Open **Local Changes**. Select `guide.md` under **Staged** to see the GPS edit, then select it under **Unstaged** to see the weather edit. Double-click the unstaged entry to stage the file and inspect its staged diff. Double-clicking a staged entry unstages the file.
 5. Stage the deleted file and the untracked file, or use **Stage all**. Enter `Finish the field notes` in **Commit message**, optionally add a description, and choose **Commit staged changes**. Look for the new commit on `main` in History.
 
 To amend the current commit, open **Local Changes** and check **Amend last commit**. **Staged changes** shows the full diff the replacement commit would introduce, including changes from the original commit and any additional staged edits. Select a file to review its diff, or unstage it to leave its changes in the working tree. Edit the prefilled message as needed, then choose **Amend commit**. Unchecking the option returns you to your regular commit draft.
+
+In **Unstaged changes**, right-click a file or folder and choose **Discard changes…**. Use **Cmd-click** (Ctrl-click on Windows/Linux) to select several items, or **Shift-click** for a range. With the selection focused, press **Cmd+Shift+D** (Ctrl+Shift+D on Windows/Linux) to discard it. Both actions ask for confirmation. Tracked files return to their staged versions and selected new files are deleted.
+
+Discarding a submodule restores its checkout to the commit staged in its parent and discards unstaged edits and untracked, non-ignored files inside it. A commit switch detaches the submodule’s HEAD. Staged edits inside the submodule are preserved and can keep it listed as modified. If a commit switch would overwrite staged changes, open the submodule to resolve them first.
+
+After switching to a branch that no longer tracks a submodule, its checkout may appear in **Unstaged changes** as an untracked directory. Choose **Discard changes…** to move the entire leftover checkout to Trash, including ignored files and local edits. Hunkmunk verifies that the checkout belongs to the parent repository and preserves its saved Git metadata.
 
 ## Try the branch and remote actions
 
@@ -55,7 +61,7 @@ The sample lives in the ignored `.hunkmunk-demo/` folder. Its bare remote lives 
 
 To try your own repository, use **File → Open Folder…** in the Extension Development Host, open your repository, and run **Hunkmunk: Open Repository**. Stage and commit actions apply to the selected repository. Fetch, pull, and push use its configured remotes.
 
-Repositories with submodules show a **Submodules** section below **Remotes** in the history tree. Expand folders to browse submodules by path. Hunkmunk remembers which folders are open for each repository. Double-click an initialized submodule to open its history and local changes in a separate Hunkmunk tab. Uninitialized submodules appear dimmed.
+Repositories with submodules show a **Submodules** section below **Remotes** in the history tree. Expand folders to browse submodules by path. Hunkmunk remembers which folders are open for each repository. Double-click an initialized submodule to open its history and local changes in a separate Hunkmunk tab. In **Staged changes** or **Unstaged changes**, right-click a submodule and choose **Open Submodule** to open or focus the same tab. Uninitialized submodules appear dimmed.
 
 ## Window and editor group
 

@@ -56,3 +56,23 @@ export async function openableSubmodule(parent: string, name: string): Promise<s
   }
   return root;
 }
+
+// After switching branches the gitlink can disappear while the checkout's
+// .git file still points into the superproject's modules directory.
+export async function formerSubmoduleGitDir(parent: string, name: string): Promise<string> {
+  const child = path.join(parent, name);
+  const marker = await lstat(path.join(child, '.git')).catch(() => undefined);
+  const unrelated = () => new Error('This directory is not a former submodule of this repository: ' + name);
+  if (!marker?.isFile()) throw unrelated();
+  const [tracked, registered, metadata, top, common, storage] = await Promise.all([
+    git(parent, ['ls-files', '-z', '--', name]), submoduleNames(parent),
+    git(child, ['rev-parse', '--absolute-git-dir']), git(child, ['rev-parse', '--show-toplevel']),
+    git(child, ['rev-parse', '--git-common-dir']), git(parent, ['rev-parse', '--git-path', 'modules']),
+  ]);
+  if (tracked || registered.has(name)) throw unrelated();
+  const gitDir = await realpath(metadata.replace(/\r?\n$/, ''));
+  const modulesDir = await realpath(path.resolve(parent, storage.replace(/\r?\n$/, ''))).catch(() => undefined);
+  if (!modulesDir || !isInside(modulesDir, gitDir) || await realpath(child) !== await realpath(top.replace(/\r?\n$/, '')) ||
+      await realpath(path.resolve(child, common.replace(/\r?\n$/, ''))) !== gitDir) throw unrelated();
+  return gitDir;
+}

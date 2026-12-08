@@ -22,6 +22,7 @@ export interface HistoryPage {
 
 export interface Change {
   path: string;
+  untrackedDirectory?: true;
   oldPath?: string;
   status: string;
   group: 'commit' | 'staged' | 'unstaged' | 'conflict';

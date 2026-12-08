@@ -16,18 +16,19 @@ export function useMenu() {
     const bounds = anchor.getBoundingClientRect();
     set({ anchor, title, items, ...(point ?? { x: bounds.left, y: bounds.bottom }) });
   }
-  function bindings(title: string, items: MenuItem[]) {
+  function bindings(title: string, items: MenuItem[] | (() => MenuItem[])) {
+    const resolve = () => typeof items === 'function' ? items() : items;
     return {
       onContextMenu: (event: React.MouseEvent<HTMLElement>) => {
         event.preventDefault();
         event.stopPropagation();
-        show(event.currentTarget, title, items, { x: event.clientX, y: event.clientY });
+        show(event.currentTarget, title, resolve(), { x: event.clientX, y: event.clientY });
       },
       onKeyDownCapture: (event: React.KeyboardEvent<HTMLElement>) => {
         if ((event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu') {
           event.preventDefault();
           event.stopPropagation();
-          show(event.currentTarget, title, items);
+          show(event.currentTarget, title, resolve());
         }
       },
     };

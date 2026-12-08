@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import * as git from './git';
+import { discard, formerSubmodulePaths, prepareDiscard } from './discard';
 import { Repositories } from './repositories';
 import { columns, PanelPlacement, type Layout } from './panelPlacement';
 import { isInside, moduleParent, openableSubmodule, submodules } from './submodules';
@@ -33,7 +34,8 @@ function changeValue(value: unknown): Change {
     typeof value.status !== 'string' || !['commit','unstaged','staged','conflict'].includes(String(value.group))) {
     throw new Error('Select a changed file.');
   }
-  return { path: value.path, status: value.status, oldPath: value.oldPath, group: value.group as Change['group'] };
+  return { path: value.path, status: value.status, oldPath: value.oldPath, group: value.group as Change['group'],
+    ...(value.untrackedDirectory === true ? { untrackedDirectory: true } : {}) };
 }
 
 function operationValue(value: unknown): Operation {
@@ -267,6 +269,32 @@ export function activate(context: vscode.ExtensionContext) {
           const hash = change.group === 'commit' || (change.group === 'staged' && params.hash !== undefined)
             ? commitHash(params.hash) : undefined;
           return git.diff(root, change, hash);
+        }
+        case 'discard': {
+          if (!Array.isArray(params.changes) || !params.changes.length) throw new Error('Select unstaged changes to discard.');
+          const changes = params.changes.map(changeValue);
+          if (changes.some(item => item.group !== 'unstaged')) throw new Error('Only unstaged changes can be discarded.');
+          const plan = await prepareDiscard(root, changes);
+          const preview = changes.slice(0, 10).map(item => item.path);
+          if (changes.length > preview.length) preview.push(`… and ${changes.length - preview.length} more`);
+          const details = ['Tracked files will be restored to their staged versions. Selected new files will be deleted.'];
+          const former = formerSubmodulePaths(plan);
+          if (former.length) {
+            details.push('These former submodule directories will be moved to Trash, including local edits, untracked files and ignored files. Their saved Git history stays in the parent repository.',
+              ...former.map(dir => path.relative(root, dir)));
+          }
+          if (plan.modules.length) {
+            details.push('This also discards unstaged edits and deletes untracked, non-ignored files inside the selected submodules, including changed nested submodules.',
+              'Submodules at a different commit will be detached at the commit staged in their parent. A submodule with staged edits must stay at its current commit.');
+            for (const module of plan.modules) details.push(`${module.path} → ${module.target.slice(0, 12)}`);
+          }
+          const answer = await vscode.window.showWarningMessage(
+            `Discard unstaged changes to ${changes.length === 1 ? changes[0].path : changes.length + ' items'}?`,
+            { modal: true, detail: [...details, root, ...preview].join('\n') }, 'Discard Changes');
+          if (answer === 'Discard Changes' && !closed && allowed.has(root) && vscode.workspace.isTrusted) {
+            await discard(root, changes, plan, dir => vscode.workspace.fs.delete(vscode.Uri.file(dir), { recursive: true, useTrash: true }));
+          }
+          return;
         }
         case 'stage':
         case 'unstage': return git.mutate(root, method, params.change === undefined ? undefined : changeValue(params.change),

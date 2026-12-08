@@ -18,9 +18,9 @@ function gitEnvironment(root: string) {
   return { ...process.env, GIT_CEILING_DIRECTORIES: ceilings.join(path.delimiter), GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' };
 }
 
-export function git(root: string, args: string[], maxBuffer = 16 * 1024 * 1024, timeout = 30_000): Promise<string> {
+export function git(root: string, args: string[], maxBuffer = 16 * 1024 * 1024, timeout = 30_000, input?: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile('git', ['--literal-pathspecs', '-c', 'color.ui=false', ...args], {
+    const child = execFile('git', ['--literal-pathspecs', '-c', 'color.ui=false', ...args], {
       cwd: root, encoding: 'utf8', maxBuffer, timeout, windowsHide: true,
       env: gitEnvironment(root)
     }, (error, stdout, stderr) => {
@@ -30,6 +30,10 @@ export function git(root: string, args: string[], maxBuffer = 16 * 1024 * 1024, 
       }
       reject(new Error(stderr.trim() || stdout.trim() || error.message));
     });
+    if (input !== undefined) {
+      child.stdin?.on('error', (error: NodeJS.ErrnoException) => { if (error.code !== 'EPIPE') reject(error); });
+      child.stdin?.end(input);
+    }
   });
 }
 
@@ -107,7 +111,10 @@ export async function status(root: string): Promise<Change[]> {
     const xy = item.slice(0, 2);
     const file = item.slice(3);
     if (xy === '??' || conflicts.has(xy)) {
-      changes.push({ path: file, status: xy, group: xy === '??' ? 'unstaged' : 'conflict' });
+      // Even with --untracked-files=all Git lists embedded worktrees as "path/".
+      const directory = xy === '??' && file.endsWith('/');
+      changes.push({ path: directory ? file.slice(0, -1) : file, status: xy, group: xy === '??' ? 'unstaged' : 'conflict',
+        ...(directory ? { untrackedDirectory: true } : {}) });
       continue;
     }
     const source = /[RC]/.test(xy) ? records[++i] : undefined;
@@ -163,7 +170,7 @@ export async function amendStaged(root: string, head: string): Promise<Change[]>
   return stagedAgainst(root, await amendBase(root, head));
 }
 
-function paths(change: Change): string[] {
+export function changePaths(change: Change): string[] {
   const names = change.oldPath ? [change.oldPath, change.path] : [change.path];
   for (const name of names) {
     const parts = name.split(process.platform === 'win32' ? /[\\/]/ : '/');
@@ -202,14 +209,14 @@ async function untrackedDiff(root: string, name: string): Promise<string> {
 }
 
 export async function diff(root: string, change: Change, hash?: string): Promise<string> {
-  const names = paths(change);
+  const names = changePaths(change);
   if (change.group === 'commit') {
     if (!hash) throw new Error('Select a commit.');
     return git(root, ['diff-tree', '--no-commit-id', '-r', '-p', ...diffOptions,
       ...await comparison(root, hash), '--', ...names], diffLimit);
   }
   if (change.group === 'conflict') return 'This file has a merge conflict. Resolve it in your editor.';
-  if (change.status === '??') return untrackedDiff(root, change.path);
+  if (change.status === '??') return change.untrackedDirectory ? 'Untracked repository directory.' : untrackedDiff(root, change.path);
   const base = change.group === 'staged' && hash ? [await amendBase(root, hash)] : [];
   return git(root, ['diff', ...diffOptions, ...(change.group === 'staged' ? ['--cached', ...base] : []),
     '--', ...names], diffLimit);
@@ -224,13 +231,13 @@ async function updateIndex(root: string, action: 'stage' | 'unstage', change?: C
   const base = amendHead && action === 'unstage' ? await amendBase(root, amendHead) : undefined;
   const candidates = base && change ? await stagedAgainst(root, base) : current;
   if (change && !candidates.some(item => item.path === change.path && item.oldPath === change.oldPath &&
-      item.status === change.status && item.group === change.group)) {
+      item.status === change.status && item.group === change.group && item.untrackedDirectory === change.untrackedDirectory)) {
     throw new Error('The selected file changed. Refresh and try again.');
   }
   if (!change && current.some(item => item.group === 'conflict')) {
     throw new Error('Resolve conflicts before changing the entire index.');
   }
-  const names = change ? paths(change) : ['.'];
+  const names = change ? changePaths(change) : ['.'];
   if (action === 'stage') await git(root, ['add', '-A', '--', ...names]);
   else await git(root, ['reset', '-q', ...(base ? [base] : []), '--', ...names]);
 }

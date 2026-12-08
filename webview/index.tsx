@@ -2,6 +2,8 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { createRoot } from 'react-dom/client';
 import type { Change, Commit, HistoryOrder, Operation, SidebarChange, SidebarLayout, Submodule } from '../src/types';
 import { Diff } from './diff';
+import { PathTree } from './pathTree';
+import { useDiscardSelection } from './discardSelection';
 import { layout, type GraphRow } from './graph';
 import { graphBranchLabels, GraphRefs } from './graphRefs';
 import { describeBranches } from './branchStatus';
@@ -94,6 +96,9 @@ function FileGroup({
   action,
   pending,
   onAction,
+  onDiscard,
+  submodules,
+  openSubmodule,
   bulkDisabled,
   menus,
   copy,
@@ -105,13 +110,18 @@ function FileGroup({
   action?: 'stage' | 'unstage';
   pending: boolean;
   onAction: (action: 'stage' | 'unstage', change?: Change) => void;
+  onDiscard?: (changes: Change[]) => void;
+  submodules?: Submodule[];
+  openSubmodule: (path: string) => void;
   bulkDisabled?: boolean;
   menus: Menus;
   copy: (text: string) => void;
 }) {
   const label = action === 'stage' ? 'Stage' : 'Unstage';
+  const selection = useDiscardSelection(entries, onDiscard, pending);
+  const isSelected = (file: Change) => selection.isSelected(file.path) ?? (selected && fileKey(file) === fileKey(selected));
   return (
-    <section className="file-group">
+    <section className="file-group" onKeyDown={selection.shortcut}>
       <div className="pane-title">
         <strong>{title}</strong>
         <small>{entries.length}</small>
@@ -126,26 +136,47 @@ function FileGroup({
         )}
       </div>
       {entries.length === 0 && <p className="empty">No files</p>}
-      {entries.map((file) => (
+      <PathTree entries={entries} renderFolder={(name, path, contents) => (
+        <details key={path} className="file-folder" open>
+          <summary title={path} {...(onDiscard && {
+            'data-change-node': path + '/',
+            className: selection.isSelected(path + '/') ? 'selected' : undefined,
+            onClick: (event: React.MouseEvent<HTMLElement>) => selection.select(event, path + '/'),
+            ...menus.bindings(path, () => selection.menu(path + '/', [])),
+          })}>{name}</summary>
+          <div className="file-children">{contents()}</div>
+        </details>
+      )}>{(file, name) => (
         <div
           key={fileKey(file)}
-          className={'file-row ' + (selected && fileKey(file) === fileKey(selected) ? 'selected' : '')}
+          className={'file-row ' + (isSelected(file) ? 'selected' : '')}
         >
           <button
             className="file"
-            {...menus.bindings(file.path, [
-              { label: 'Show diff', run: () => onSelect(file) },
-              ...(action
-                ? [{ label: label + ' file', run: () => onAction(action, file), disabled: pending }]
-                : []),
-              { label: 'Copy file path', run: () => copy(file.path) },
-            ])}
-            aria-pressed={Boolean(selected && fileKey(selected) === fileKey(file))}
+            data-change-node={onDiscard ? file.path : undefined}
+            {...menus.bindings(file.path, () => {
+              const module = submodules?.find(entry => entry.path === file.path);
+              return selection.menu(file.path, [
+                { label: 'Show diff', run: () => onSelect(file) },
+                ...(module ? [{ label: 'Open Submodule', run: () => openSubmodule(module.path), disabled: !module.initialized }] : []),
+                ...(action
+                  ? [{ label: label + ' file', run: () => onAction(action, file), disabled: pending }]
+                  : []),
+                { label: 'Copy file path', run: () => copy(file.path) },
+              ]);
+            })}
+            aria-pressed={Boolean(isSelected(file))}
+            aria-label={file.status + ' ' + file.path}
             title={file.oldPath ? file.oldPath + ' → ' + file.path : file.path}
-            onClick={() => onSelect(file)}
+            onClick={event => { selection.select(event, file.path); onSelect(file); }}
+            onDoubleClick={event => {
+              if (action && !pending && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+                onAction(action, file);
+              }
+            }}
           >
             <span className={'status status-' + file.status[0]}>{file.status}</span>
-            <span>{file.path}</span>
+            <span>{name}</span>
           </button>
           {action && (
             <button
@@ -159,7 +190,7 @@ function FileGroup({
             </button>
           )}
         </div>
-      ))}
+      )}</PathTree>
     </section>
   );
 }
@@ -328,15 +359,21 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
   };
   const group = (title: string, items: Change[], action?: 'stage' | 'unstage') => (
     <FileGroup
+      key={title}
       menus={menus}
       copy={copy}
       title={title}
       entries={items}
+      submodules={action ? modules?.value : undefined}
+      openSubmodule={openSubmodule}
       selected={file}
       pending={busy}
       action={action}
       bulkDisabled={conflicts.length > 0}
       onAction={mutate}
+      onDiscard={action === 'stage' ? changes => {
+        void run('Discarding changes…', () => rpc('discard', { root, changes })).catch(() => {});
+      } : undefined}
       onSelect={(item) => (local ? setLocalFile : setHistFile)(fileKey(item))}
     />
   );

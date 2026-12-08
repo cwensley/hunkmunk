@@ -295,12 +295,24 @@ time {
   margin-top: 12px;
   border-top: 1px solid var(--edge);
 }
+.file-folder > summary {
+  cursor: pointer;
+  padding: 4px 8px;
+  overflow-wrap: anywhere;
+}
+.file-folder > summary:hover:not(.selected) { background: var(--vscode-list-hoverBackground); }
+[data-change-node] { user-select: none; }
+.file-folder > summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.file-children {
+  margin-inline-start: 12px;
+  border-inline-start: 1px solid var(--vscode-tree-indentGuidesStroke, var(--edge));
+}
 .file-row {
   display: flex;
   align-items: stretch;
   min-height: 28px;
 }
-.file-row:hover {
+.file-row:hover:not(.selected) {
   background: var(--vscode-list-hoverBackground);
   color: var(--vscode-list-hoverForeground);
 }
@@ -348,10 +360,9 @@ time {
 .patch-line {
   display: flex;
 }
-.patch-line code {
+.patch-text {
   white-space: pre;
   padding: 0 8px;
-  font: inherit;
   tab-size: 4;
 }
 .number {

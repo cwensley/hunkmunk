@@ -62,7 +62,7 @@ export function Diff({ change, patch, error }: { change?: Change; patch?: string
               <div className={'patch-line ' + line.kind} key={i}>
                 <span className="number">{line.old}</span>
                 <span className="number">{line.next}</span>
-                <code>{line.text}</code>
+                <span className="patch-text">{line.text}</span>
               </div>
             ))}
           </div>

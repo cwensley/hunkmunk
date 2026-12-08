@@ -24,6 +24,7 @@ type Methods = {
   copy: [Root & { text: string }, void];
   files: [Root & { hash: string }, Change[]];
   diff: [Root & { change: Change; hash?: string }, string];
+  discard: [Root & { changes: Change[] }, void];
   stage: [Root & { change?: Change; amendHead?: string }, void];
   unstage: [Root & { change?: Change; amendHead?: string }, void];
 };

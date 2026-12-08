@@ -1,10 +1,11 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { amendStaged, history, recentHistory, status, files, diff, mutate } from '../src/git';
+import { discard } from '../src/discard';
 
 function repository(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'hunkmunk-test-'));
@@ -17,6 +18,61 @@ function repository(t: TestContext) {
   const write = (name: string, contents: string) => writeFileSync(join(root, name), contents);
   return { root, git, write };
 }
+
+test('discard restores selected literal paths from the index and removes only selected new files', async t => {
+  const { root, git, write } = repository(t);
+  mkdirSync(join(root, 'lib'));
+  write('lib/[draft]', 'original');
+  write('gone', 'restore me');
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  write('lib/[draft]', 'staged');
+  git('add', '--', 'lib/[draft]');
+  write('lib/[draft]', 'working');
+  rmSync(join(root, 'gone'));
+  write('lib/new', 'new');
+  write('lib/keep', 'keep');
+  const index = git('write-tree');
+  const selected = (await status(root)).filter(file => file.group === 'unstaged' && file.path !== 'lib/keep');
+  await discard(root, selected);
+  assert.equal(readFileSync(join(root, 'lib/[draft]'), 'utf8'), 'staged');
+  assert.equal(readFileSync(join(root, 'gone'), 'utf8'), 'restore me');
+  assert.equal(existsSync(join(root, 'lib/new')), false);
+  assert.equal(readFileSync(join(root, 'lib/keep'), 'utf8'), 'keep');
+  assert.equal(git('write-tree'), index);
+});
+
+test('discard rejects a stale batch and protects files inside a replacement directory', async t => {
+  const { root, git, write } = repository(t);
+  write('file', 'original');
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  write('file', 'edited');
+  write('new', 'keep');
+  const selection = await status(root);
+  git('add', 'new');
+  await assert.rejects(discard(root, selection), /selection changed/);
+  assert.equal(readFileSync(join(root, 'file'), 'utf8'), 'edited');
+  rmSync(join(root, 'file'));
+  mkdirSync(join(root, 'file'));
+  write('file/nested', 'keep');
+  const deleted = (await status(root)).filter(file => file.path === 'file');
+  await assert.rejects(discard(root, deleted), /directory/);
+  assert.equal(readFileSync(join(root, 'file/nested'), 'utf8'), 'keep');
+});
+
+test('discard reverses an unstaged intent-to-add rename', async t => {
+  const { root, git, write } = repository(t);
+  write('old', 'original');
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  renameSync(join(root, 'old'), join(root, 'new'));
+  git('add', '-N', 'new');
+  await discard(root, await status(root));
+  assert.deepEqual(await status(root), []);
+  assert.equal(readFileSync(join(root, 'old'), 'utf8'), 'original');
+  assert.equal(existsSync(join(root, 'new')), false);
+});
 
 test('history order applies consistently to dates, pages, and branch-tip windows', async t => {
   const { root, git } = repository(t);
