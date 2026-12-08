@@ -4,6 +4,7 @@ export interface BranchNode {
   name: string;
   label: string;
   rank: number;
+  searchName: string;
   children?: BranchNode[];
 }
 
@@ -26,13 +27,14 @@ export function buildBranchTree(info: RepositoryInfo | undefined, pins: Set<stri
     return order === 'reverse' ? -byName : byName;
   }
   const pinned: BranchNode[] = [];
-  function tree(names: string[], prefix: string) {
+  function tree(names: string[], prefix: string, remotePrefix = '') {
     const roots: BranchNode[] = [];
     const folders = new Map<string, BranchNode & { children: BranchNode[] }>();
     for (const name of names) {
       const rank = ranks.get(prefix + name) ?? -Infinity;
+      const searchName = (remotePrefix + name).toLowerCase();
       if (prefix === 'refs/heads/' && pins.has(name)) {
-        pinned.push({ name, label: name, rank });
+        pinned.push({ name, label: name, rank, searchName });
         continue;
       }
       const parts = name.split('/');
@@ -43,14 +45,14 @@ export function buildBranchTree(info: RepositoryInfo | undefined, pins: Set<stri
         path += '/' + segment;
         let folder = folders.get(path);
         if (!folder) {
-          folder = { name: path, label: segment, rank, children: [] };
+          folder = { name: path, label: segment, rank, searchName: '', children: [] };
           folders.set(path, folder);
           siblings.push(folder);
         }
         folder.rank = Math.max(folder.rank, rank);
         siblings = folder.children;
       }
-      siblings.push({ name, label, rank });
+      siblings.push({ name, label, rank, searchName });
     }
     for (const folder of folders.values()) folder.children.sort(compare);
     return roots.sort(compare);
@@ -59,8 +61,8 @@ export function buildBranchTree(info: RepositoryInfo | undefined, pins: Set<stri
   const remoteNames = new Map((info?.remotes ?? []).map(name => [name, [] as string[]]));
   for (const { remote, branch } of info?.remoteBranches ?? []) remoteNames.get(remote)?.push(branch);
   const remotes = Array.from(remoteNames, ([name, names]) => {
-    const children = tree(names, 'refs/remotes/' + name + '/');
-    return { name, label: name, rank: children[0]?.rank ?? -Infinity, children };
+    const children = tree(names, 'refs/remotes/' + name + '/', name + '/');
+    return { name, label: name, rank: children[0]?.rank ?? -Infinity, children, searchName: name.toLowerCase() };
   }).sort(compare);
   return { locals, pinned: pinned.sort(compare), remotes };
 }

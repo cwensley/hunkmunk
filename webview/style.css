@@ -102,6 +102,20 @@ nav,
 .refs {
   border-top: 1px solid var(--edge);
 }
+.tree-filter {
+  display: block;
+  width: calc(100% - 12px);
+  margin: 0 6px 8px;
+  padding: 4px 6px;
+  font: inherit;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, var(--edge));
+  border-radius: 3px;
+}
+.tree-filter:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.tree-filter::placeholder { color: var(--vscode-input-placeholderForeground); }
+.refs .more-matches { color: var(--vscode-textLink-foreground); }
 .branch-sort {
   display: flex;
   align-items: center;
