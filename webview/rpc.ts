@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Change, Commit, HistoryOrder, HistoryPage, LocalBranchStatus, Operation, RepositoryInfo, SidebarChange, SidebarLayout } from '../src/types';
+import type { Change, Commit, HistoryOrder, HistoryPage, LocalBranchStatus, Operation, RepositoryInfo, SidebarChange, SidebarLayout, Submodule } from '../src/types';
 
 type Root = { root: string };
 type Methods = {
+  layoutChanged: [{}, void];
   repos: [{}, { roots: string[]; preferred?: string; historyOrder: HistoryOrder }];
+  submodules: [Root, Submodule[]];
+  openSubmodule: [Root & { path: string }, void];
   setHistoryOrder: [Root & { order: HistoryOrder }, void];
   selectRepository: [Root, void];
   recentHistory: [Root, Commit[]];
@@ -25,6 +28,7 @@ type Methods = {
   unstage: [Root & { change?: Change; amendHead?: string }, void];
 };
 type Preferences = {
+  moduleRoot?: string;
   drafts?: Record<string, { summary: string; body: string }>;
   height?: number;
   width?: number;
@@ -35,11 +39,14 @@ declare function acquireVsCodeApi(): {
   setState(state: Preferences): void;
 };
 const vscode = acquireVsCodeApi();
-if (vscode.getState() === undefined) vscode.setState({});
+
 export const preferences = () => vscode.getState() ?? {};
 export function remember(update: Preferences) {
   vscode.setState({ ...preferences(), ...update });
 }
+
+// Save the tab's repository before discovery so VS Code can restore it independently.
+remember({ moduleRoot: decodeURIComponent(document.body.dataset.moduleRoot ?? '') || undefined });
 
 let sequence = 0;
 const pending = new Map<number, (reply: { error?: string; result?: unknown }) => void>();
@@ -58,6 +65,15 @@ export function rpc<M extends keyof Methods>(method: M, params: Methods[M][0]): 
     vscode.postMessage({ id, method, params });
   });
 }
+
+// Dragging a workbench divider resizes the webview without moving its tab.
+let resizeTimer: number | undefined;
+function reportLayout() {
+  window.clearTimeout(resizeTimer);
+  resizeTimer = window.setTimeout(() => { void rpc('layoutChanged', {}).catch(() => {}); }, 180);
+}
+window.addEventListener('resize', reportLayout);
+reportLayout();
 
 // A result belongs to the selection that requested it, even if Git replies out of order.
 export function useQuery<M extends keyof Methods>(method: M, params: Methods[M][0] | null, revision: number) {

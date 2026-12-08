@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Change, Commit, HistoryOrder, Operation, SidebarChange, SidebarLayout } from '../src/types';
+import type { Change, Commit, HistoryOrder, Operation, SidebarChange, SidebarLayout, Submodule } from '../src/types';
 import { Diff } from './diff';
 import { layout, type GraphRow } from './graph';
 import { graphBranchLabels, GraphRefs } from './graphRefs';
@@ -211,6 +211,7 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
   const recent = useQuery('recentHistory', !history && !historyTarget ? { root } : null, 0);
   const preview = !history && !!recent?.value?.length && !historyTarget;
   const status = useQuery('status', { root }, worktreeRevision);
+  const modules = useQuery('submodules', { root }, worktreeRevision);
   const amendHead = amend?.original?.head;
   const amendStaged = useQuery('amendStaged', amendHead ? { root, head: amendHead } : null, worktreeRevision);
   const localEntries = amend
@@ -313,6 +314,9 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
   function copy(text: string) {
     void rpc('copy', { root, text }).catch((error) => setFailure(error.message));
   }
+  function openSubmodule(path: string) {
+    void rpc('openSubmodule', { root, path }).catch(error => setFailure(error.message));
+  }
   const actions = {
     info: info?.value,
     busy,
@@ -366,6 +370,8 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
     <div className="workspace" style={{ '--sidebar-width': sidebarWidth + '%' } as React.CSSProperties}>
       <Sidebar
         {...actions}
+        openSubmodule={openSubmodule}
+        modules={modules}
         branchStates={branchStates}
         root={root}
         revision={revision}
@@ -599,7 +605,7 @@ function App() {
       <header>
         <strong>Hunkmunk</strong>
         <div className="divider" />
-        {root ? (
+        {roots.length > 1 ? (
           <select
             aria-label="Repository"
             title={root}
@@ -613,11 +619,11 @@ function App() {
           >
             {roots.map((path) => (
               <option value={path} key={path}>
-                {roots.length === 1 ? basename(path) : path}
+                {path}
               </option>
             ))}
           </select>
-        ) : null}
+        ) : root && <span title={root}>{basename(root)}</span>}
         <button className="refresh" onClick={refresh}>
           Refresh
         </button>

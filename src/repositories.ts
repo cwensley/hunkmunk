@@ -1,7 +1,8 @@
 import * as vscode from 'vscode';
 import { execFile } from 'node:child_process';
-import { normalize } from 'node:path';
+import { join, normalize } from 'node:path';
 import { promisify } from 'node:util';
+import { isInside, moduleParent } from './submodules';
 
 const exec = promisify(execFile);
 
@@ -9,7 +10,7 @@ const exec = promisify(execFile);
 // the index and refs, including metadata stored outside a linked worktree.
 interface Repository {
   rootUri: vscode.Uri;
-  state: { onDidChange: vscode.Event<void> };
+  state: { onDidChange: vscode.Event<void>; submodules?: readonly { path: string }[] };
 }
 
 interface GitApi {
@@ -57,12 +58,18 @@ export class Repositories implements vscode.Disposable {
         if (!String(err).includes('not a git repository')) throw err;
       }
     }
-    const discovered = (this.api?.repositories ?? [])
-      .filter(repo => repo.rootUri.scheme === 'file')
-      .map(repo => normalize(repo.rootUri.fsPath))
-      .sort();
-    for (const root of discovered) roots.add(root);
-    return [...roots];
+    const discovered = (this.api?.repositories ?? []).filter(repo => repo.rootUri.scheme === 'file');
+    const knownModules = new Set(discovered.flatMap(repo =>
+      (repo.state.submodules ?? []).map(module => join(repo.rootUri.fsPath, module.path))));
+    for (const root of discovered.map(repo => normalize(repo.rootUri.fsPath)).sort()) roots.add(root);
+    const all = [...roots];
+    const primary = await Promise.all(all.map(async root => {
+      if (!all.some(other => isInside(other, root))) return true;
+      if (knownModules.has(root)) return false;
+      // Git discovery can publish the child before its parent's state is ready.
+      return moduleParent(root).then(parent => !parent, () => false);
+    }));
+    return all.filter((_, i) => primary[i]);
   }
 
   dispose() {

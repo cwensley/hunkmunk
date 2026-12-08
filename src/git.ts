@@ -11,11 +11,18 @@ const diffTooLarge = 'Diff exceeds the preview limit (512 KiB).';
 const diffOptions = ['--no-ext-diff', '--no-textconv', '--no-color', '--find-renames', '--unified=3'];
 const queues = new Map<string, Promise<void>>();
 
+// A submodule can be deinitialized while its tab is open. Stop discovery at
+// its parent directory so a command cannot fall back to the parent repository.
+function gitEnvironment(root: string) {
+  const ceilings = [process.env.GIT_CEILING_DIRECTORIES, path.dirname(root)].filter(Boolean);
+  return { ...process.env, GIT_CEILING_DIRECTORIES: ceilings.join(path.delimiter), GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' };
+}
+
 export function git(root: string, args: string[], maxBuffer = 16 * 1024 * 1024, timeout = 30_000): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile('git', ['--literal-pathspecs', '-c', 'color.ui=false', ...args], {
       cwd: root, encoding: 'utf8', maxBuffer, timeout, windowsHide: true,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' }
+      env: gitEnvironment(root)
     }, (error, stdout, stderr) => {
       if (!error) return resolve(stdout);
       if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' && maxBuffer === diffLimit) {
@@ -30,7 +37,7 @@ export function git(root: string, args: string[], maxBuffer = 16 * 1024 * 1024, 
 // a bounded window in its normal all-branches order, even for a very old tip.
 async function historyOffset(root: string, target: string, limit: number, orderFlag: string): Promise<number> {
   const scan = spawn('git', ['rev-list', '--all', orderFlag, '--'], {
-    cwd: root, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 30_000
+    cwd: root, env: gitEnvironment(root), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 30_000
   });
   let errorText = '';
   scan.stderr.setEncoding('utf8').on('data', text => { errorText += text; });

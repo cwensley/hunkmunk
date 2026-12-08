@@ -49,7 +49,7 @@
         },
         {
           "command": "hunkmunk.resetWindowPreference",
-          "when": "activeWebviewPanelId == 'hunkmunk.repository' && isAuxiliaryWindowFocusedContext",
+          "when": "activeWebviewPanelId == 'hunkmunk.repository' && (isAuxiliaryWindowFocusedContext || multipleEditorGroups)",
           "group": "7_new_window"
         }
       ]

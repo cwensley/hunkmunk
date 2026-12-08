@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { branchOrders, type BranchOrder, type Operation, type RepositoryInfo, type SidebarChange, type SidebarLayout } from '../src/types';
+import { branchOrders, type BranchOrder, type Operation, type RepositoryInfo, type SidebarChange, type SidebarLayout, type Submodule } from '../src/types';
 import { buildBranchTree, type BranchNode } from './branchTree';
 import { BranchStateIcon, MissingUpstream, type BranchStatus } from './branchStatus';
 import { useQuery } from './rpc';
+import { PathTree } from './pathTree';
 import type { Menus, MenuItem } from './menu';
 
 export type Actions = {
@@ -109,6 +110,8 @@ export function Toolbar({
 }
 
 export function Sidebar({
+  openSubmodule,
+  modules,
   branchStates,
   root,
   revision,
@@ -128,6 +131,8 @@ export function Sidebar({
   changeCount,
 }: Actions & {
   root: string;
+  openSubmodule: (path: string) => void;
+  modules?: { value?: Submodule[]; error?: string };
   branchStates: Map<string, BranchStatus>;
   revision: number;
   error?: string;
@@ -380,6 +385,25 @@ export function Sidebar({
                 {!info.remotes.length && <p className="empty">No remotes configured</p>}
               </div>
             </details>
+            {modules?.error && <p role="alert">{modules.error}</p>}
+            {!!modules?.value?.length && <details className="tree-section" open={openNodes.has('submodules')}>
+              <summary onClick={e => toggleNode(e, 'submodules')}>Submodules</summary>
+              {openNodes.has('submodules') && <div className="tree-children">
+                <PathTree entries={modules.value} renderFolder={(name, path, contents) => {
+                  const key = 'submodules/' + path;
+                  return <details key={key} open={openNodes.has(key)}>
+                    <summary title={path} onClick={e => toggleNode(e, key)}>{name}</summary>
+                    {openNodes.has(key) && <div className="tree-children">{contents()}</div>}
+                  </details>;
+                }}>{(module, name) => <button key={module.path}
+                  disabled={!module.initialized}
+                  title={module.initialized ? 'Double-click to open ' + module.path : module.path + ' (uninitialized)'}
+                  onDoubleClick={() => openSubmodule(module.path)}
+                  onClick={e => { if (e.detail === 0) openSubmodule(module.path); }}>
+                  {name}{!module.initialized && <small> (uninitialized)</small>}
+                </button>}</PathTree>
+              </div>}
+            </details>}
           </>
         )}
       </div>

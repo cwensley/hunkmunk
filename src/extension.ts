@@ -3,6 +3,8 @@ import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import * as git from './git';
 import { Repositories } from './repositories';
+import { columns, PanelPlacement, type Layout } from './panelPlacement';
+import { isInside, moduleParent, openableSubmodule, submodules } from './submodules';
 import { branchActivity, branchDeletionStatus, editLocalBranch, localBranchStatus, operate, repositoryInfo, type BranchEdit } from './operations';
 import { branchOrders, unmergedDeleteTarget, type BranchOrder, type Change, type Operation, type SidebarLayout } from './types';
 
@@ -69,7 +71,11 @@ function operationValue(value: unknown): Operation {
 }
 
 export function activate(context: vscode.ExtensionContext) {
-  let panel: vscode.WebviewPanel | undefined;
+  const panels = new Map<string | undefined, vscode.WebviewPanel>();
+  const activePanel = () => [...panels.values()].find(view => view.active);
+  const placement = new PanelPlacement(context.workspaceState);
+  const moving = new WeakSet<vscode.WebviewPanel>();
+  const followActiveAt = new WeakMap<vscode.WebviewPanel, vscode.TabGroup>();
   const groups = vscode.window.tabGroups;
   let recentGroups = [groups.activeTabGroup];
   context.subscriptions.push(groups.onDidChangeTabGroups(() => {
@@ -80,62 +86,102 @@ export function activate(context: vscode.ExtensionContext) {
   const assets = vscode.Uri.joinPath(context.extensionUri, 'dist');
   const options = { enableScripts: true, localResourceRoots: [assets] };
 
-  function attach(view: vscode.WebviewPanel) {
-    panel = view;
+  let timer: NodeJS.Timeout | undefined;
+  let all = false;
+  let list = false;
+  let worktree = false;
+  const changedRoots = new Set<string>();
+  const schedule = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const message = { event: 'refresh', all, list, worktree, roots: [...changedRoots] };
+      for (const view of panels.values()) void view.webview.postMessage(message);
+      all = list = worktree = false;
+      changedRoots.clear();
+    }, 180);
+  };
+  const refresh = () => { all = true; schedule(); };
+  const listChanged = () => { list = true; schedule(); };
+  const repositories = new Repositories();
+  const ready = repositories.initialize(listChanged, root => {
+    changedRoots.add(root);
+    schedule();
+  }).then(listChanged).catch(error => console.warn('Hunkmunk repository discovery:', error));
+  const watcher = vscode.workspace.createFileSystemWatcher('**/*');
+  const fileChanged = (uri: vscode.Uri) => {
+    if (!uri.path.split('/').includes('.git')) {
+      worktree = true;
+      schedule();
+    }
+  };
+  context.subscriptions.push(watcher, watcher.onDidCreate(fileChanged), watcher.onDidChange(fileChanged), watcher.onDidDelete(fileChanged),
+    vscode.window.onDidChangeWindowState(state => { if (state.focused) refresh(); }),
+    vscode.workspace.onDidChangeWorkspaceFolders(refresh),
+    { dispose: () => { clearTimeout(timer); void ready.then(() => repositories.dispose()); } });
+
+  function attach(view: vscode.WebviewPanel, moduleRoot?: string) {
+    panels.set(moduleRoot, view);
     view.webview.options = options;
     const webview = view.webview;
-    let timer: NodeJS.Timeout | undefined;
     let closed = false;
     let allowed = new Set<string>();
-    let all = false;
-    let list = false;
-    let worktree = false;
-    const changedRoots = new Set<string>();
-    const schedule = () => {
-      if (closed) return;
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        void webview.postMessage({ event: 'refresh', all, list, worktree, roots: [...changedRoots] });
-        all = list = worktree = false;
-        changedRoots.clear();
-      }, 180);
+    let observation = 0;
+    let firstLocation = true;
+    const rememberPlacement = () => {
+      const version = ++observation;
+      const group = groups.activeTabGroup;
+      if (closed || moving.has(view) || !view.active || group.viewColumn !== view.viewColumn ||
+          group.activeTab?.label !== view.title || !(group.activeTab.input instanceof vscode.TabInputWebview)) return;
+      if (firstLocation && placement.followsActive(moduleRoot)) followActiveAt.set(view, group);
+      firstLocation = false;
+      if (followActiveAt.get(view) === group) return;
+      followActiveAt.delete(view);
+      void placement.observe(view, moduleRoot, () => !closed && !moving.has(view) && version === observation)
+        .catch(error => console.warn('Hunkmunk panel placement:', error));
     };
-    const refresh = () => { all = true; schedule(); };
-    const listChanged = () => { list = true; schedule(); };
-    const repositories = new Repositories();
-    const ready = repositories.initialize(listChanged, root => {
-      changedRoots.add(root);
-      schedule();
-    }).then(listChanged).catch(error => console.warn('Hunkmunk repository discovery:', error));
-    const watcher = vscode.workspace.createFileSystemWatcher('**/*');
-    const fileChanged = (uri: vscode.Uri) => {
-      if (!uri.path.split('/').includes('.git')) {
-        worktree = true;
-        schedule();
-      }
-    };
-    const listeners = [watcher, watcher.onDidCreate(fileChanged), watcher.onDidChange(fileChanged), watcher.onDidDelete(fileChanged),
-      vscode.window.onDidChangeWindowState(state => { if (state.focused) refresh(); }),
-      vscode.workspace.onDidChangeWorkspaceFolders(refresh)];
+    const viewState = view.onDidChangeViewState(rememberPlacement);
+    const groupState = groups.onDidChangeTabGroups(rememberPlacement);
+    const tabState = groups.onDidChangeTabs(rememberPlacement);
+    rememberPlacement();
     async function dispatch(method: string, params: Record<string, unknown>) {
       if (!vscode.workspace.isTrusted) throw new Error('Trust this workspace to access Git.');
+      if (method === 'layoutChanged') { rememberPlacement(); return; }
       if (method === 'repos') {
         let roots = await repositories.roots();
         if (!roots.length) {
           await ready;
           roots = await repositories.roots();
         }
+        if (moduleRoot) {
+          allowed.clear();
+          let ancestor = moduleRoot;
+          while (!roots.includes(ancestor)) {
+            if (!roots.some(root => isInside(root, ancestor))) throw new Error('This submodule is outside the open repositories.');
+            const parent = await moduleParent(ancestor);
+            if (!parent || !isInside(parent, ancestor)) throw new Error('This submodule is no longer registered.');
+            ancestor = parent;
+          }
+          roots = [moduleRoot];
+        }
         allowed = new Set(roots);
-        return { roots, preferred: context.workspaceState.get<string>('selectedRepository'), historyOrder: historyOrder(context.workspaceState.get('historyOrder')) };
+        return { roots, preferred: moduleRoot ?? context.workspaceState.get<string>('selectedRepository'),
+          historyOrder: historyOrder(context.workspaceState.get('historyOrder')) };
       }
       const root = params.root;
       if (typeof root !== 'string' || !allowed.has(root)) throw new Error('Open a repository in this workspace.');
       switch (method) {
+        case 'submodules': return submodules(root);
+        case 'openSubmodule': {
+          if (!validPath(params.path)) throw new Error('Select a submodule.');
+          const child = await openableSubmodule(root, params.path);
+          if (!closed && allowed.has(root)) await openRemembered(child, view.viewColumn);
+          return;
+        }
         case 'selectRepository': return context.workspaceState.update('selectedRepository', root);
         case 'setHistoryOrder': return context.workspaceState.update('historyOrder', historyOrder(params.order));
         case 'sidebarLayout': return {
           branchOrder: context.workspaceState.get<BranchOrder>('branchOrder', 'alphabetical'),
-          expanded: context.workspaceState.get<string[]>('tree:' + root, ['locals', 'remotes']),
+          expanded: context.workspaceState.get<string[]>('tree:' + root, ['locals', 'remotes', 'submodules']),
           pinnedBranches: context.workspaceState.get<string[]>('pinnedBranches:' + root, []),
           width: context.workspaceState.get<number>('sidebarWidth', 18),
         } satisfies SidebarLayout;
@@ -228,7 +274,7 @@ export function activate(context: vscode.ExtensionContext) {
         default: throw new Error('Unknown Hunkmunk command.');
       }
     }
-    listeners.push(webview.onDidReceiveMessage(async (message: unknown) => {
+    const listener = webview.onDidReceiveMessage(async (message: unknown) => {
       if (!record(message) || !Number.isSafeInteger(message.id) || typeof message.method !== 'string' || !record(message.params)) return;
       try {
         const result = await dispatch(message.method, message.params);
@@ -236,13 +282,14 @@ export function activate(context: vscode.ExtensionContext) {
       } catch (error) {
         if (!closed) await webview.postMessage({ id: message.id, error: error instanceof Error ? error.message : String(error) });
       }
-    }));
+    });
     view.onDidDispose(() => {
       closed = true;
-      if (panel === view) panel = undefined;
-      clearTimeout(timer);
-      listeners.forEach(item => item.dispose());
-      void ready.then(() => repositories.dispose());
+      if (panels.get(moduleRoot) === view) panels.delete(moduleRoot);
+      listener.dispose();
+      viewState.dispose();
+      groupState.dispose();
+      tabState.dispose();
     });
     const nonce = randomBytes(18).toString('hex');
     const asset = (name: string) => webview.asWebviewUri(vscode.Uri.joinPath(assets, name));
@@ -250,80 +297,114 @@ export function activate(context: vscode.ExtensionContext) {
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
 <link rel="stylesheet" href="${asset('webview.css')}"><title>Hunkmunk</title></head>
-<body><div id="root"></div><script nonce="${nonce}" src="${asset('webview.js')}"></script></body></html>`;
+<body data-module-root="${encodeURIComponent(moduleRoot ?? '')}"><div id="root"></div><script nonce="${nonce}" src="${asset('webview.js')}"></script></body></html>`;
   }
 
-  function openPanel(): vscode.WebviewPanel | undefined {
+  function openPanel(moduleRoot?: string, column = vscode.ViewColumn.Active): vscode.WebviewPanel | undefined {
     if (!vscode.workspace.isTrusted) {
       void vscode.window.showInformationMessage('Trust this workspace to open Hunkmunk.');
       return;
     }
+    const panel = panels.get(moduleRoot);
     if (panel) {
       panel.reveal(panel.viewColumn);
       return panel;
     }
-    const created = vscode.window.createWebviewPanel(viewType, 'Hunkmunk', vscode.ViewColumn.Active, {
+    const title = moduleRoot ? 'Hunkmunk · ' + path.basename(moduleRoot) : 'Hunkmunk';
+    const created = vscode.window.createWebviewPanel(viewType, title, column, {
       ...options, retainContextWhenHidden: true
     });
-    attach(created);
+    attach(created, moduleRoot);
     return created;
   }
 
-  async function open(separate: boolean, moveExisting = false) {
-    const existing = panel;
-    const view = openPanel();
-    if (!view || !separate || (existing && !moveExisting)) return;
+  const opening = new Map<string | undefined, Promise<void>>();
+  function openRemembered(root?: string, fallback = vscode.ViewColumn.Active) {
+    const pending = opening.get(root);
+    if (pending) return pending;
+    const work = (async () => {
+      const existing = panels.get(root);
+      if (existing) { existing.reveal(existing.viewColumn); return; }
+      if (!vscode.workspace.isTrusted) {
+        void vscode.window.showInformationMessage('Trust this workspace to open Hunkmunk.');
+        return;
+      }
+      const { column, newWindow } = await placement.destination(root, fallback);
+      const view = openPanel(root, column);
+      if (view && newWindow) await moveToWindow(view, root);
+    })().finally(() => opening.delete(root));
+    opening.set(root, work);
+    return work;
+  }
 
+  async function moveToWindow(view: vscode.WebviewPanel, root?: string) {
     // The move command operates on the active editor. Wait for the workbench
     // to acknowledge this panel before issuing it.
     const isTargetActive = () => {
       const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
-      return panel === view && view.active && tab?.input instanceof vscode.TabInputWebview &&
+      return panels.get(root) === view && view.active && tab?.label === view.title && tab.input instanceof vscode.TabInputWebview &&
         tab.input.viewType === 'mainThreadWebview-' + viewType;
     };
-    for (let i = 0; i < 40 && panel === view && !isTargetActive(); i++) {
+    for (let i = 0; i < 40 && !isTargetActive(); i++) {
       await new Promise(resolve => setTimeout(resolve, 25));
     }
     if (!isTargetActive()) {
-      if (panel === view) void vscode.window.showWarningMessage('Focus the Hunkmunk tab and run the separate-window command again.');
+      void vscode.window.showWarningMessage('Focus the Hunkmunk tab and run the separate-window command again.');
       return;
     }
-    await vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow');
-    await context.workspaceState.update('separateWindow', true);
+    moving.add(view);
+    try {
+      await vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow');
+      await placement.rememberNewWindow(root);
+    } finally {
+      moving.delete(view);
+    }
+    followActiveAt.delete(view);
+    if (panels.get(root) === view) await placement.observe(view, root, () => panels.get(root) === view && !moving.has(view));
   }
 
   context.subscriptions.push(
-    { dispose: () => panel?.dispose() },
+    { dispose: () => { for (const view of panels.values()) view.dispose(); } },
     vscode.window.registerWebviewPanelSerializer(viewType, {
-      async deserializeWebviewPanel(restored) {
+      async deserializeWebviewPanel(restored, state: unknown) {
         // Reuse the actual editor restored by VS Code. Creating a replacement
         // would detach it from the restored floating window and its bounds.
-        if (panel && panel !== restored) panel.dispose();
-        attach(restored);
+        const root = record(state) && typeof state.moduleRoot === 'string' && path.isAbsolute(state.moduleRoot) ? state.moduleRoot : undefined;
+        if (panels.has(root)) restored.dispose();
+        else attach(restored, root);
       }
     }),
-    vscode.commands.registerCommand('hunkmunk.openRepository', () =>
-      open(context.workspaceState.get('separateWindow', false))),
-    vscode.commands.registerCommand('hunkmunk.openSeparate', () => open(true, true)),
+    vscode.commands.registerCommand('hunkmunk.openRepository', () => openRemembered()),
+    vscode.commands.registerCommand('hunkmunk.openSeparate', async () => {
+      const view = activePanel() ?? openPanel();
+      if (view) await moveToWindow(view, [...panels].find(([, panel]) => panel === view)?.[0]);
+    }),
     vscode.commands.registerCommand('hunkmunk.resetWindowPreference', async () => {
-      await context.workspaceState.update('separateWindow', false);
-      const view = panel;
-      if (!view) return;
-      // The first column belongs to the main window. Query its layout there:
-      // getEditorLayout describes only the window containing the focused group.
-      const previous = [groups.activeTabGroup, ...recentGroups];
-      await vscode.commands.executeCommand('workbench.action.switchToMainWindow');
-      await vscode.commands.executeCommand('workbench.action.focusFirstEditorGroup');
-      for (let i = 0; groups.activeTabGroup.viewColumn !== vscode.ViewColumn.One && i < 40; i++) {
-        await new Promise(resolve => setTimeout(resolve, 25));
+      const view = activePanel() ?? panels.get(undefined);
+      const root = [...panels].find(([, panel]) => panel === view)?.[0];
+      if (!view) return placement.reset(root);
+      moving.add(view);
+      try {
+        await placement.reset(root);
+        // The first column belongs to the main window. Query its layout there:
+        // getEditorLayout describes only the window containing the focused group.
+        const previous = [groups.activeTabGroup, ...recentGroups];
+        await vscode.commands.executeCommand('workbench.action.switchToMainWindow');
+        await vscode.commands.executeCommand('workbench.action.focusFirstEditorGroup');
+        for (let i = 0; groups.activeTabGroup.viewColumn !== vscode.ViewColumn.One && i < 40; i++) {
+          await new Promise(resolve => setTimeout(resolve, 25));
+        }
+        const layout = await vscode.commands.executeCommand<Layout>('vscode.getEditorLayout');
+        const mainColumns = columns(layout);
+        const destination = previous.find(group => groups.all.includes(group) && group.viewColumn <= mainColumns);
+        if (panels.get(root) === view) {
+          const group = destination ?? groups.activeTabGroup;
+          followActiveAt.set(view, group);
+          view.reveal(group.viewColumn);
+        }
+      } finally {
+        moving.delete(view);
       }
-      interface Layout { groups?: Layout[] }
-      const layout = await vscode.commands.executeCommand<Layout>('vscode.getEditorLayout');
-      const countLeaves = (node: Layout): number =>
-        node.groups?.length ? node.groups.reduce((sum, child) => sum + countLeaves(child), 0) : 1;
-      const mainColumns = countLeaves(layout);
-      const destination = previous.find(group => groups.all.includes(group) && group.viewColumn <= mainColumns);
-      if (panel === view) view.reveal(destination?.viewColumn ?? vscode.ViewColumn.One);
     })
   );
 }

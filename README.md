@@ -55,11 +55,15 @@ The sample lives in the ignored `.hunkmunk-demo/` folder. Its bare remote lives 
 
 To try your own repository, use **File → Open Folder…** in the Extension Development Host, open your repository, and run **Hunkmunk: Open Repository**. Stage and commit actions apply to the selected repository. Fetch, pull, and push use its configured remotes.
 
-## Floating window
+Repositories with submodules show a **Submodules** section below **Remotes** in the history tree. Expand folders to browse submodules by path. Hunkmunk remembers which folders are open for each repository. Double-click an initialized submodule to open its history and local changes in a separate Hunkmunk tab. Uninitialized submodules appear dimmed.
 
-Drag the Hunkmunk tab into a separate window and place it where you want it. Leave it open when quitting VS Code. When VS Code restores the workspace, it restores the floating window and Hunkmunk tab together, including the window’s size and position.
+## Window and editor group
 
-If you also want **Hunkmunk: Open Repository** to create a floating window after you explicitly close the tab, run **Hunkmunk: Open in Separate Window by Default** once. The preference is per workspace. VS Code chooses the bounds of each newly created window. Right-click the floating Hunkmunk tab and select **Use Active Editor Group by Default** to move it into the main window’s active editor group and use that default for future opens.
+Move the Hunkmunk tab to a split editor group or drag it into a floating window. **Hunkmunk: Open Repository** remembers that placement for the workspace. Submodule tabs remember their own placement. When a two-group split collapses after you close the tab, reopening Hunkmunk restores the split direction and proportions.
+
+To keep a floating window’s exact size and screen position, leave it open when quitting VS Code, or keep another tab in it while Hunkmunk is closed. If you close the floating window itself, Hunkmunk opens a new floating window and VS Code chooses its bounds.
+
+Right-click the Hunkmunk tab and choose **Use Active Editor Group by Default** to clear its saved placement and return to the main window’s active editor group. You can also run that command from the Command Palette.
 
 ## Development
 

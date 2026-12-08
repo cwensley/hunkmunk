@@ -9,6 +9,11 @@ export interface Commit {
 
 export type HistoryOrder = 'date' | 'topological';
 
+export interface Submodule {
+  path: string;
+  initialized: boolean;
+}
+
 export interface HistoryPage {
   offset: number;
   commits: Commit[];
