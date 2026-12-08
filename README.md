@@ -1,0 +1,55 @@
+# Hunkmunk
+
+Hunkmunk opens Git history and working changes in a VS Code editor. Select a commit to see its changed files, then select a file to read the diff. Open **Local Changes** to stage edits and commit them. The sidebar lists local branches and groups remote branches by remote. Fetch, pull, and push are available in the repository toolbar.
+
+## Try the extension with F5
+
+Install Git 2.28 or later and Node.js 20.19 or later. Open this project folder in VS Code 1.95 or later and run `npm ci` in its terminal.
+
+1. In **Run and Debug**, select **Hunkmunk: Try sample repository** and press **F5**.
+2. VS Code builds the extension, prepares the sample, and opens a second window. In that window, open the Command Palette and run **Hunkmunk: Open Repository**. The extension uses Git in trusted workspaces.
+3. Select **Merge the field checklist** in the graph. Its file list shows the checklist introduced relative to the first parent. Select the checklist to see its diff.
+4. Open **Local Changes**. Select `guide.md` under **Staged** to see the GPS edit, then select it under **Unstaged** to see the weather edit. Stage the weather edit and inspect the staged diff again.
+5. Stage the deleted file and the untracked file, or use **Stage all**. Enter `Finish the field notes` in **Commit message**, optionally add a description, and choose **Commit staged changes**. Look for the new commit on `main` in History.
+
+To amend the current commit, open **Local Changes** and check **Amend last commit**. **Staged changes** shows the full diff the replacement commit would introduce, including changes from the original commit and any additional staged edits. Select a file to review its diff, or unstage it to leave its changes in the working tree. Edit the prefilled message as needed, then choose **Amend commit**. Unchecking the option returns you to your regular commit draft.
+
+## Try the branch and remote actions
+
+The sample tracks a local bare repository named `origin`. You can complete this walkthrough offline.
+
+1. On `main`, choose **Push** to send your new commit to `origin/main`. Select the commit in History to see both branch labels on it.
+2. Expand **Remotes**, right-click **origin** and choose **Fetch origin**. This updates the remote branch list with the latest tip of `origin/feature/checklist`.
+3. Expand **Local branches → feature**, right-click **checklist** and choose **Check out feature/checklist**. The toolbar shows the current branch and its upstream. Choose **Pull** to fast-forward to **Add map symbols to the field checklist**. Inspect the new `map key.md` file in that commit.
+4. Expand **Remotes → origin → survey**, right-click **river** and choose **Create survey/river tracking origin/survey/river**. A local `survey/river` branch now tracks the remote branch. To return, right-click **main** under **Local branches** and check it out.
+
+Right-click **Remotes** and choose **Fetch All Remotes** to run `git fetch --all`. With multiple remotes, the same action appears in the **Fetch** dropdown.
+
+Click a local or remote branch to select its tip in the commit graph. For an older tip, Hunkmunk loads the surrounding commits. **Back to latest** returns to the newest history.
+
+Right-click a local branch and choose **Pin branch** to show its full name at the top of **Local branches**. Hunkmunk remembers pins for each repository in the workspace. Choose **Unpin branch** to return it to its usual place in the tree.
+
+You can open a focused item's context menu with **Shift+F10**. A local branch’s menu lets you push or publish that branch while keeping your current checkout. Pull applies to the checked-out branch and requires a fast-forward. Commit rows and file rows also have context menus for copying a hash or path and inspecting changes.
+
+The sample lives in the ignored `.hunkmunk-demo/` folder. Its bare remote lives inside its own Git directory. Later launches keep your edits there. If an older sample still has the original branches and no configured remotes, the setup adds the remote and tracking information while preserving staged and unstaged edits. To regenerate the original sample, move the folder aside and run `npm run demo`.
+
+To try your own repository, use **File → Open Folder…** in the Extension Development Host, open your repository, and run **Hunkmunk: Open Repository**. Stage and commit actions apply to the selected repository. Fetch, pull, and push use its configured remotes.
+
+## Floating window
+
+Drag the Hunkmunk tab into a separate window and place it where you want it. Leave it open when quitting VS Code. When VS Code restores the workspace, it restores the floating window and Hunkmunk tab together, including the window’s size and position.
+
+If you also want **Hunkmunk: Open Repository** to create a floating window after you explicitly close the tab, run **Hunkmunk: Open in Separate Window by Default** once. The preference is per workspace. VS Code chooses the bounds of each newly created window. Right-click the floating Hunkmunk tab and select **Use Active Editor Group by Default** to move it into the main window’s active editor group and use that default for future opens.
+
+## Development
+
+| Command | Purpose |
+| --- | --- |
+| `npm run build` | Type-check and bundle the extension host, webview, stylesheet, and source maps under `dist/`. |
+| `npm run watch` | Rebuild bundles as source files change. Reload the Development Host window to activate rebuilt code. |
+| `npm test` | Run the test suite, including Git operations in temporary repositories. |
+| `npm run demo` | Prepare or reuse the disposable sample repository. |
+
+The **Hunkmunk: Build** and **Hunkmunk: Watch** tasks are also available from **Tasks: Run Task**. A second launch configuration, **Hunkmunk: Try current workspace**, opens the extension project itself.
+
+Use **Hunkmunk: Run activation smoke test** in Run and Debug to open the sample in a test host, activate the command, and check that the Hunkmunk editor appears.
