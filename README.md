@@ -33,6 +33,10 @@ Right-click **Remotes** and choose **Fetch All Remotes** to run `git fetch --all
 
 **Worktrees** appears at the top of the branches tree. Each entry shows its folder and checked-out branch or detached commit. Double-click an entry, or focus it and press Enter, to open that folder in a new VS Code window.
 
+Right-click the **Worktrees** heading and choose **Create Worktree…**. Pick an available local branch or create a new branch from the current commit. Accept the suggested sibling folder or enter the path to a new or empty folder, then press Enter to create the worktree.
+
+Right-click a linked worktree and choose **Delete Worktree…** to review its path and confirm removal. Git deletes the folder, including ignored files, and keeps its local branch. For a missing folder, the action removes its registration. The main, current, and locked worktrees are protected, and Git checks for uncommitted changes before removal.
+
 Scroll down in the commit graph to load older commits automatically. Click a local or remote branch to select its tip in the graph. For an older tip, Hunkmunk loads the surrounding commits. **Back to latest** returns to the newest history.
 
 The graph defaults to **Date order**, using commit dates while keeping children above their parents. Choose **Topological order** in the graph header to keep parallel lines of development grouped together. Hunkmunk remembers the order for the workspace.

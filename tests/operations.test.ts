@@ -10,7 +10,7 @@ import { history, lastCommitMessage, mutate } from '../src/git';
 import { graphBranchLabels } from '../webview/graphRefs';
 import { buildBranchTree } from '../webview/branchTree';
 import { describeBranches } from '../webview/branchStatus';
-import { openableWorktree, worktrees } from '../src/worktrees';
+import { availableWorktreeBranches, createWorktree, deleteWorktree, openableWorktree, worktreeForDeletion, worktrees } from '../src/worktrees';
 
 function setup(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'hunkmunk-operations-'));
@@ -32,6 +32,38 @@ function setup(t: TestContext) {
   return { dir, git, root, bare, identity, write };
 }
 
+test('create worktrees on an existing branch or a new branch at the selected checkout', async t => {
+  const { root, dir, git } = setup(t);
+  git(root, 'commit', '-q', '--allow-empty', '-m', 'first');
+  git(root, 'branch', 'releases/one');
+  git(root, 'commit', '-q', '--allow-empty', '-m', 'second');
+  const existing = join(realpathSync(dir), 'release candidate');
+  const fresh = join(realpathSync(dir), 'new checkout');
+  assert.deepEqual(await availableWorktreeBranches(root), ['releases/one']);
+  mkdirSync(existing);
+  await createWorktree(root, existing, 'releases/one', 'existing');
+  assert.deepEqual(await availableWorktreeBranches(root), []);
+  assert.equal(git(existing, 'branch', '--show-current'), 'releases/one');
+  await createWorktree(existing, fresh, 'topic/new', 'new');
+  assert.equal(git(fresh, 'rev-parse', 'HEAD'), git(existing, 'rev-parse', 'HEAD'));
+  assert.equal(git(fresh, 'branch', '--show-current'), 'topic/new');
+  assert.equal(git(root, 'branch', '--show-current'), 'main');
+  assert.equal((await worktrees(root)).length, 3);
+});
+
+test('worktree creation rejects occupied folders, stale branches and duplicate names', async t => {
+  const { root, dir, git } = setup(t);
+  git(root, 'commit', '-q', '--allow-empty', '-m', 'first');
+  const folder = join(dir, 'candidate');
+  await assert.rejects(createWorktree(root, root, 'topic', 'new'), /new or empty folder/);
+  assert.equal(git(root, 'branch', '--list', 'topic'), '');
+  await assert.rejects(createWorktree(root, folder, 'main', 'existing'), /no longer available/);
+  await assert.rejects(createWorktree(root, folder, 'gone', 'existing'), /no longer available/);
+  await assert.rejects(createWorktree(root, folder, 'main', 'new'), /already exists/);
+  assert.equal(existsSync(folder), false);
+  assert.equal((await worktrees(root)).length, 1);
+});
+
 test('worktree navigation lists sibling checkouts and opens only a registered, available folder', async t => {
   const { root, dir, git, bare } = setup(t);
   git(root, 'commit', '-q', '--allow-empty', '-m', 'initial');
@@ -44,7 +76,7 @@ test('worktree navigation lists sibling checkouts and opens only a registered, a
   const entries = await worktrees(linked);
   assert.equal(entries.length, 3);
   assert.deepEqual(entries.find(w => w.current), {
-    path: linked, name: 'release candidate', revision: 'release/next', current: true, prunable: false,
+    path: linked, name: 'release candidate', revision: 'release/next', current: true, prunable: false, main: false, locked: true,
   });
   assert.equal(entries.find(w => w.path === primary)?.revision, 'main');
   assert.match(entries.find(w => w.path === detached)!.revision, /^Detached HEAD · [0-9a-f]{8}$/);
@@ -59,6 +91,55 @@ test('worktree navigation lists sibling checkouts and opens only a registered, a
   rmSync(linked, { recursive: true });
   git(dir, 'init', '-q', linked);
   await assert.rejects(openableWorktree(root, linked), /no longer a worktree/);
+});
+
+test('worktree deletion rechecks the selected checkout and preserves branches and local changes', async t => {
+  const { root, dir, git } = setup(t);
+  git(root, 'commit', '-q', '--allow-empty', '-m', 'initial');
+  const linked = join(realpathSync(dir), 'topic checkout');
+  git(root, 'worktree', 'add', '-q', '-b', 'topic', linked);
+  const selected = await worktreeForDeletion(root, linked);
+  await assert.rejects(worktreeForDeletion(linked, realpathSync(root)), /main worktree/);
+  await assert.rejects(deleteWorktree(linked, selected), /another worktree/);
+  await assert.rejects(worktreeForDeletion(root, realpathSync(dir)), /no longer registered/);
+  git(root, 'worktree', 'lock', linked);
+  await assert.rejects(deleteWorktree(root, selected), /Unlock/);
+  git(root, 'worktree', 'unlock', linked);
+  writeFileSync(join(linked, 'local.txt'), 'working');
+  await assert.rejects(deleteWorktree(root, selected), /untracked|modified/i);
+  assert.ok(existsSync(join(linked, 'local.txt')));
+  git(linked, 'add', 'local.txt');
+  await assert.rejects(deleteWorktree(root, selected), /untracked|modified/i);
+  git(linked, 'commit', '-qm', 'keep this commit');
+  const tip = git(linked, 'rev-parse', 'HEAD');
+  git(linked, 'switch', '-q', '--detach');
+  await assert.rejects(deleteWorktree(root, selected), /worktree changed/);
+  git(linked, 'switch', '-q', 'topic');
+  await deleteWorktree(root, selected);
+  assert.equal(existsSync(linked), false);
+  assert.equal(git(root, 'rev-parse', 'refs/heads/topic'), tip);
+  assert.deepEqual((await worktrees(root)).map(w => w.path), [realpathSync(root)]);
+});
+
+test('deleting a missing worktree registration leaves other registrations and replacement folders alone', async t => {
+  const { root, dir, git } = setup(t);
+  git(root, 'commit', '-q', '--allow-empty', '-m', 'initial');
+  const first = join(realpathSync(dir), 'first');
+  const second = join(realpathSync(dir), 'second');
+  for (const folder of [first, second]) {
+    git(root, 'worktree', 'add', '-q', '--detach', folder);
+    rmSync(folder, { recursive: true });
+  }
+  const selected = await worktreeForDeletion(root, first);
+  mkdirSync(first);
+  writeFileSync(join(first, 'mine'), 'keep');
+  await assert.rejects(deleteWorktree(root, selected), /folder/);
+  assert.ok(existsSync(join(first, 'mine')));
+  rmSync(first, { recursive: true });
+  await deleteWorktree(root, selected);
+  const remaining = await worktrees(root);
+  assert.equal(remaining.length, 2);
+  assert.ok(remaining.some(w => w.path === second && w.prunable));
 });
 
 test('commit takes the staged snapshot and push publishes exactly one branch with upstream', async t => {

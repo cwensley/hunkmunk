@@ -407,7 +407,9 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
     <div className="workspace" style={{ '--sidebar-width': sidebarWidth + '%' } as React.CSSProperties}>
       <Sidebar
         {...actions}
+        createWorktree={() => { void run('Creating worktree…', () => rpc('createWorktree', { root })).catch(() => {}); }}
         openWorktree={path => { void rpc('openWorktree', { root, path }).catch(error => setFailure(error.message)); }}
+        deleteWorktree={path => { void run('Deleting worktree…', () => rpc('deleteWorktree', { root, path })).catch(() => {}); }}
         openSubmodule={openSubmodule}
         modules={modules}
         branchStates={branchStates}

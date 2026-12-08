@@ -18,6 +18,9 @@ export interface Worktree {
   path: string;
   name: string;
   revision: string;
+  detachedHead?: string;
+  main: boolean;
+  locked: boolean;
   current: boolean;
   prunable: boolean;
 }

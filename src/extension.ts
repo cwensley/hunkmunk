@@ -6,7 +6,7 @@ import { discard, formerSubmodulePaths, prepareDiscard } from './discard';
 import { Repositories } from './repositories';
 import { columns, PanelPlacement, type Layout } from './panelPlacement';
 import { isInside, moduleParent, openableSubmodule, submodules } from './submodules';
-import { openableWorktree, worktrees } from './worktrees';
+import { availableWorktreeBranches, createWorktree, deleteWorktree, openableWorktree, worktreeBranchError, worktreeFolderError, worktreeForDeletion, worktrees } from './worktrees';
 import { branchActivity, branchDeletionStatus, editLocalBranch, localBranchStatus, operate, repositoryInfo, type BranchEdit } from './operations';
 import { branchOrders, unmergedDeleteTarget, type BranchOrder, type Change, type Operation, type SidebarLayout } from './types';
 
@@ -14,6 +14,27 @@ function historyOrder(value: unknown) {
   if (value === undefined || value === 'date') return 'date';
   if (value === 'topological') return value;
   throw new Error('Choose a valid commit history order.');
+}
+
+async function promptForWorktree(root: string) {
+  const title = `Create worktree for ${path.basename(root)}`;
+  const branches = await availableWorktreeBranches(root);
+  const choice = await vscode.window.showQuickPick([
+    { label: 'Create a new branch…', description: 'Start at the current commit', branch: undefined },
+    ...branches.map(branch => ({ label: branch, branch })),
+  ], { title, placeHolder: 'Create a new branch or select an available local branch' });
+  if (!choice) return;
+  const branch = choice.branch ?? await vscode.window.showInputBox({
+    title, prompt: 'Name of the new branch to create at HEAD',
+    validateInput: value => worktreeBranchError(root, value),
+  });
+  if (!branch) return;
+  const name = path.basename(root) + '-' + branch.replace(/[\\/<>:"|?*]/g, '-');
+  const folder = await vscode.window.showInputBox({
+    title, prompt: `Worktree folder for ${branch}. Press Enter to create it.`,
+    value: path.join(path.dirname(root), name), validateInput: worktreeFolderError,
+  });
+  if (folder) return { folder, branch, mode: choice.branch === undefined ? 'new' as const : 'existing' as const };
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -174,6 +195,32 @@ export function activate(context: vscode.ExtensionContext) {
       if (typeof root !== 'string' || !allowed.has(root)) throw new Error('Open a repository in this workspace.');
       switch (method) {
         case 'worktrees': return worktrees(root);
+        case 'createWorktree': {
+          const input = await promptForWorktree(root);
+          if (input && !closed && allowed.has(root) && vscode.workspace.isTrusted) {
+            await createWorktree(root, input.folder, input.branch, input.mode);
+            refresh();
+          }
+          return;
+        }
+        case 'deleteWorktree': {
+          if (typeof params.path !== 'string') throw new Error('Select a worktree.');
+          const entry = await worktreeForDeletion(root, params.path);
+          const detail = [
+            entry.path,
+            entry.prunable ? 'The folder is missing. Git will remove its worktree registration.'
+              : 'Git will delete the worktree folder, including ignored files inside it.',
+            entry.detachedHead ? `Detached HEAD at ${entry.detachedHead}. Create a branch first if you want to keep commits reachable only from this worktree.`
+              : `Git will keep the local branch ${entry.revision}.`,
+          ].join('\n\n');
+          const button = 'Delete Worktree';
+          const answer = await vscode.window.showWarningMessage(`Delete worktree “${entry.name}”?`, { modal: true, detail }, button);
+          if (answer === button && !closed && allowed.has(root) && vscode.workspace.isTrusted) {
+            await deleteWorktree(root, entry);
+            refresh();
+          }
+          return;
+        }
         case 'openWorktree': {
           if (typeof params.path !== 'string') throw new Error('Select a worktree.');
           const folder = await openableWorktree(root, params.path);

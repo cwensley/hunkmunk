@@ -110,7 +110,9 @@ export function Toolbar({
 }
 
 export function Sidebar({
+  createWorktree,
   openWorktree,
+  deleteWorktree,
   openSubmodule,
   modules,
   branchStates,
@@ -132,7 +134,9 @@ export function Sidebar({
   changeCount,
 }: Actions & {
   root: string;
+  createWorktree: () => void;
   openWorktree: (path: string) => void;
+  deleteWorktree: (path: string) => void;
   openSubmodule: (path: string) => void;
   modules?: { value?: Submodule[]; error?: string };
   branchStates: Map<string, BranchStatus>;
@@ -328,19 +332,22 @@ export function Sidebar({
           </select>
         </label>
         <details className="tree-section" open={showWorktrees}>
-          <summary onClick={e => toggleNode(e, 'worktrees:collapsed')}>Worktrees</summary>
+          <summary {...menus.bindings('Worktrees', [{ label: 'Create Worktree…', run: createWorktree, disabled: busy }])}
+            onClick={e => toggleNode(e, 'worktrees:collapsed')}>Worktrees</summary>
           {showWorktrees && <div className="tree-children">
             {worktrees?.error ? <p role="alert">{worktrees.error}</p> : !worktrees?.value
               ? <p className="empty">Loading worktrees…</p>
               : worktrees.value.map(entry => {
-                const open = () => openWorktree(entry.path);
+                const open = () => { if (!entry.prunable) openWorktree(entry.path); };
                 return <button key={entry.path} className={'worktree-row' + (entry.current ? ' current' : '')}
-                  disabled={entry.prunable}
                   title={entry.path + '\n' + entry.revision + (entry.prunable ? '\nWorktree folder is unavailable' : '\nDouble-click to open in a new VS Code window')}
-                  {...menus.bindings(entry.name, [{ label: 'Open in New Window', run: open }])}
+                  {...menus.bindings(entry.name, [
+                    { label: 'Open in New Window', disabled: entry.prunable, run: open },
+                    { label: 'Delete Worktree…', disabled: busy || entry.main || entry.current || entry.locked, run: () => deleteWorktree(entry.path) },
+                  ])}
                   onDoubleClick={open} onClick={e => { if (e.detail === 0) open(); }}>
                   <span>{entry.name}</span>
-                  <small>{[entry.current && 'Current', entry.prunable && 'Unavailable', entry.revision].filter(Boolean).join(' · ')}</small>
+                  <small>{[entry.current && 'Current', entry.main && 'Main', entry.locked && 'Locked', entry.prunable && 'Unavailable', entry.revision].filter(Boolean).join(' · ')}</small>
                 </button>;
               })}
           </div>}

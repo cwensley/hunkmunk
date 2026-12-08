@@ -6,7 +6,9 @@ type Methods = {
   layoutChanged: [{}, void];
   repos: [{}, { roots: string[]; preferred?: string; historyOrder: HistoryOrder }];
   worktrees: [Root, Worktree[]];
+  createWorktree: [Root, void];
   openWorktree: [Root & { path: string }, void];
+  deleteWorktree: [Root & { path: string }, void];
   submodules: [Root, Submodule[]];
   openSubmodule: [Root & { path: string }, void];
   setHistoryOrder: [Root & { order: HistoryOrder }, void];
