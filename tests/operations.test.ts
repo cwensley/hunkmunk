@@ -134,11 +134,16 @@ test('revealing a branch outside the loaded graph uses its exact ref and keeps a
   const { branchTips } = await repositoryInfo(root);
   assert.equal(branchTips['refs/heads/origin/topic'], oldTip);
   assert.equal(branchTips['refs/remotes/origin/topic'], latest);
-  const all = await history(root, 30);
-  assert.ok(!(await history(root, 21)).some(commit => commit.hash === oldTip));
+  const { commits: all } = await history(root, 30);
+  assert.ok(!(await history(root, 21)).commits.some(commit => commit.hash === oldTip));
   const window = await history(root, 21, oldTip);
-  assert.deepEqual(window, all.slice(-21));
-  assert.equal(window.at(-1)?.hash, oldTip);
+  assert.deepEqual(window.commits, all.slice(-21));
+  assert.equal(window.commits.at(-1)?.hash, oldTip);
+  const page = await history(root, 5, all[15].hash);
+  assert.equal(page.hasMore, true);
+  const rest = await history(root, all.length - page.offset - 5, undefined, page.offset + 5);
+  assert.equal(rest.hasMore, false);
+  assert.deepEqual([...page.commits, ...rest.commits], all.slice(page.offset));
   assert.equal(git(root, 'branch', '--show-current'), 'main');
 });
 
@@ -154,7 +159,7 @@ test('HEAD resolves before and after detaching, including a commit with no branc
   assert.equal(info.branch, null);
   assert.equal(info.head, head);
   assert.ok(!Object.values(info.branchTips).includes(head));
-  assert.ok((await history(root, 10, head)).some(commit => commit.hash === head));
+  assert.ok((await history(root, 10, head)).commits.some(commit => commit.hash === head));
 });
 
 test('fetch all discovers new branches from both configured remotes', async t => {

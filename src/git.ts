@@ -4,7 +4,7 @@ import { spawn, execFile } from 'node:child_process';
 import { constants } from 'node:fs';
 import { lstat, open, readlink, realpath } from 'node:fs/promises';
 import * as path from 'node:path';
-import type { Change, Commit } from './types';
+import type { Change, Commit, HistoryOrder, HistoryPage } from './types';
 
 const diffLimit = 512 * 1024;
 const diffTooLarge = 'Diff exceeds the preview limit (512 KiB).';
@@ -28,8 +28,8 @@ export function git(root: string, args: string[], maxBuffer = 16 * 1024 * 1024, 
 
 // Walk only commit IDs until the target is reached. The graph can then load
 // a bounded window in its normal all-branches order, even for a very old tip.
-async function historyOffset(root: string, target: string, limit: number): Promise<number> {
-  const scan = spawn('git', ['rev-list', '--all', '--topo-order', '--'], {
+async function historyOffset(root: string, target: string, limit: number, orderFlag: string): Promise<number> {
+  const scan = spawn('git', ['rev-list', '--all', orderFlag, '--'], {
     cwd: root, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 30_000
   });
   let errorText = '';
@@ -58,10 +58,15 @@ export async function lastCommitMessage(root: string): Promise<{ head: string; m
   return { head: text.slice(0, separator), message: text.slice(separator + 1) };
 }
 
-export async function history(root: string, limit: number, target?: string): Promise<Commit[]> {
+export async function history(root: string, limit: number, target?: string, skip = 0, order: HistoryOrder = 'date'): Promise<HistoryPage> {
   if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('Invalid history limit.');
-  const offset = target ? await historyOffset(root, target, limit) : 0;
-  return logRows(root, ['--skip=' + offset, '--all', '--topo-order', '--decorate=short'], limit);
+  if (!Number.isSafeInteger(skip) || skip < 0) throw new Error('Invalid history offset.');
+  const orderFlag = order === 'topological' ? '--topo-order' : '--date-order';
+  const offset = target ? await historyOffset(root, target, limit, orderFlag) : skip;
+  const commits = await logRows(root, ['--skip=' + offset, '--all', orderFlag, '--decorate=short'], limit + 1);
+  const hasMore = commits.length > limit;
+  if (hasMore) commits.pop();
+  return { offset, commits, hasMore };
 }
 
 // A small HEAD-only walk can paint real graph rows without peeling every tag.
@@ -72,7 +77,7 @@ export function recentHistory(root: string): Promise<Commit[]> {
 
 async function logRows(root: string, revisions: string[], limit: number, decorations = true): Promise<Commit[]> {
   const output = await git(root, ['log', ...revisions, '-z',
-    '--no-show-signature', '--no-notes', '--format=%H%x00%P%x00' + (decorations ? '%D' : '') + '%x00%an%x00%aI%x00%s', '-n', String(limit), '--']);
+    '--no-show-signature', '--no-notes', '--format=%H%x00%P%x00' + (decorations ? '%D' : '') + '%x00%an%x00%cI%x00%s', '-n', String(limit), '--']);
   const fields = output.split('\0');
   const commits: Commit[] = [];
   for (let i = 0; i + 5 < fields.length; i += 6) {

@@ -73,7 +73,6 @@ select {
 }
 .refresh,
 .bulk,
-.more,
 [role='alert'] button,
 .patch-scroll > button {
   padding: 3px 8px;
@@ -165,6 +164,12 @@ main {
   min-height: 32px;
   border-bottom: 1px solid var(--edge);
   background: var(--side);
+}
+.graph-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
 }
 .graph-head,
 .pane-title small,
@@ -351,9 +356,6 @@ time {
   color: var(--vscode-errorForeground);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.more {
-  margin: 8px;
 }
 @media (max-width: 720px) {
   .sidebar-divider {

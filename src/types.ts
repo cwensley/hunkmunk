@@ -7,6 +7,14 @@ export interface Commit {
   subject: string;
 }
 
+export type HistoryOrder = 'date' | 'topological';
+
+export interface HistoryPage {
+  offset: number;
+  commits: Commit[];
+  hasMore: boolean;
+}
+
 export interface Change {
   path: string;
   oldPath?: string;

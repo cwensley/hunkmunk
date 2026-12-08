@@ -25,7 +25,9 @@ The sample tracks a local bare repository named `origin`. You can complete this 
 
 Right-click **Remotes** and choose **Fetch All Remotes** to run `git fetch --all`. With multiple remotes, the same action appears in the **Fetch** dropdown.
 
-Click a local or remote branch to select its tip in the commit graph. For an older tip, Hunkmunk loads the surrounding commits. **Back to latest** returns to the newest history.
+Scroll down in the commit graph to load older commits automatically. Click a local or remote branch to select its tip in the graph. For an older tip, Hunkmunk loads the surrounding commits. **Back to latest** returns to the newest history.
+
+The graph defaults to **Date order**, using commit dates while keeping children above their parents. Choose **Topological order** in the graph header to keep parallel lines of development grouped together. Hunkmunk remembers the order for the workspace.
 
 Right-click a local branch and choose **Pin branch** to show its full name at the top of **Local branches**. Hunkmunk remembers pins for each repository in the workspace. Choose **Unpin branch** to return it to its usual place in the tree.
 

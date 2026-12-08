@@ -6,6 +6,12 @@ import { Repositories } from './repositories';
 import { operate, repositoryInfo } from './operations';
 import type { Change, Operation, SidebarLayout } from './types';
 
+function historyOrder(value: unknown) {
+  if (value === undefined || value === 'date') return 'date';
+  if (value === 'topological') return value;
+  throw new Error('Choose a valid commit history order.');
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -120,12 +126,13 @@ export function activate(context: vscode.ExtensionContext) {
           roots = await repositories.roots();
         }
         allowed = new Set(roots);
-        return { roots, preferred: context.workspaceState.get<string>('selectedRepository') };
+        return { roots, preferred: context.workspaceState.get<string>('selectedRepository'), historyOrder: historyOrder(context.workspaceState.get('historyOrder')) };
       }
       const root = params.root;
       if (typeof root !== 'string' || !allowed.has(root)) throw new Error('Open a repository in this workspace.');
       switch (method) {
         case 'selectRepository': return context.workspaceState.update('selectedRepository', root);
+        case 'setHistoryOrder': return context.workspaceState.update('historyOrder', historyOrder(params.order));
         case 'sidebarLayout': return {
           expanded: context.workspaceState.get<string[]>('tree:' + root, ['locals', 'remotes']),
           pinnedBranches: context.workspaceState.get<string[]>('pinnedBranches:' + root, []),
@@ -147,7 +154,8 @@ export function activate(context: vscode.ExtensionContext) {
         case 'history': {
           const limit = params.limit;
           if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1 || limit > 10000) throw new Error('Invalid history limit.');
-          return git.history(root, limit, params.target === undefined ? undefined : commitHash(params.target));
+          if (params.offset !== undefined && typeof params.offset !== 'number') throw new Error('Invalid history offset.');
+          return git.history(root, limit, params.target === undefined ? undefined : commitHash(params.target), params.offset, historyOrder(params.order));
         }
         case 'info': return repositoryInfo(root);
         case 'lastCommitMessage': return git.lastCommitMessage(root);

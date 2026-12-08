@@ -2,7 +2,7 @@ import type { Commit } from '../src/types';
 
 type Lane = { hash: string; color: number };
 export type Edge = { from: number; to: number; color: number };
-export type GraphRow = { lane: number; color: number; above: Edge[]; below: Edge[] };
+export type GraphRow = { lane: number; laneCount: number; color: number; above: Edge[]; below: Edge[] };
 
 export function layout(commits: Commit[]) {
   let lanes: Lane[] = [];
@@ -15,7 +15,6 @@ export function layout(commits: Commit[]) {
       lane = lanes.length;
       lanes.push({ hash: commit.hash, color: nextColor++ });
     }
-    width = Math.max(width, lanes.length);
     const color = lanes[lane].color;
     lanes.splice(lane, 1);
     let insert = lane;
@@ -24,7 +23,8 @@ export function layout(commits: Commit[]) {
         lanes.splice(insert++, 0, { hash, color: index === 0 ? color : nextColor++ });
       }
     });
-    width = Math.max(width, lanes.length);
+    const laneCount = Math.max(before.length, lane + 1, lanes.length);
+    width = Math.max(width, laneCount);
     const above = before.map((entry, index) => ({ from: index, to: index, color: entry.color }));
     const below: Edge[] = [];
     before.forEach((entry, index) => {
@@ -35,7 +35,7 @@ export function layout(commits: Commit[]) {
       const to = lanes.findIndex((entry) => entry.hash === hash);
       below.push({ from: lane, to, color: lanes[to].color });
     }
-    return { lane, color, above, below };
+    return { lane, laneCount, color, above, below };
   });
   return { rows, width };
 }

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Change, Commit, Operation, RepositoryInfo, SidebarChange, SidebarLayout } from '../src/types';
+import type { Change, Commit, HistoryOrder, HistoryPage, Operation, RepositoryInfo, SidebarChange, SidebarLayout } from '../src/types';
 
 type Root = { root: string };
 type Methods = {
-  repos: [{}, { roots: string[]; preferred?: string }];
+  repos: [{}, { roots: string[]; preferred?: string; historyOrder: HistoryOrder }];
+  setHistoryOrder: [Root & { order: HistoryOrder }, void];
   selectRepository: [Root, void];
   recentHistory: [Root, Commit[]];
-  history: [Root & { limit: number; target?: string }, Commit[]];
+  history: [Root & { limit: number; target?: string; offset?: number; order: HistoryOrder }, HistoryPage];
   status: [Root, Change[]];
   info: [Root, RepositoryInfo];
   lastCommitMessage: [Root, { head: string; message: string }];

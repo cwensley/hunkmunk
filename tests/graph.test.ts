@@ -17,3 +17,13 @@ test('both sides of a merge reconnect at their shared parent across a history pa
   assert.equal(rows[2].below.length, 2);
   assert.equal(rows[3].below.length, 0);
 });
+
+test('row width follows incoming and outgoing lanes through a wide merge', () => {
+  const { rows, width } = layout([
+    commit('tip', 'merge'), commit('merge', 'a', 'b', 'c', 'd'),
+    commit('d', 'base'), commit('c', 'base'), commit('b', 'base'), commit('a', 'base'),
+    commit('base', 'root'), commit('root'),
+  ]);
+  assert.equal(width, 4);
+  assert.deepEqual(rows.map(row => row.laneCount), [1, 4, 4, 4, 3, 2, 1, 1]);
+});

@@ -18,9 +18,40 @@ function repository(t: TestContext) {
   return { root, git, write };
 }
 
+test('history order applies consistently to dates, pages, and branch-tip windows', async t => {
+  const { root, git } = repository(t);
+  const tree = git('write-tree');
+  function datedCommit(day: number, subject: string, ...parents: string[]) {
+    const date = `2025-01-0${day}T12:00:00Z`;
+    return execFileSync('git', ['commit-tree', tree, '-m', subject, ...parents.flatMap(hash => ['-p', hash])], {
+      cwd: root, encoding: 'utf8',
+      env: { ...process.env, GIT_AUTHOR_DATE: '2020-01-01T00:00:00Z', GIT_COMMITTER_DATE: date },
+    }).trim();
+  }
+  const base = datedCommit(1, 'base');
+  const a = datedCommit(2, 'a', base);
+  const b = datedCommit(3, 'b', base);
+  const a2 = datedCommit(4, 'a2', a);
+  const b2 = datedCommit(5, 'b2', b);
+  const merge = datedCommit(6, 'merge', a2, b2);
+  git('update-ref', 'refs/heads/main', merge);
+  const byDate = await history(root, 10);
+  assert.deepEqual(byDate.commits.map(c => c.hash), [merge, b2, a2, b, a, base]);
+  assert.equal(byDate.commits[0].date.slice(0, 10), '2025-01-06');
+  for (const order of ['date', 'topological'] as const) {
+    const expected = git('rev-list', '--all', order === 'date' ? '--date-order' : '--topo-order').split('\n');
+    if (order === 'topological') assert.notDeepEqual(expected, byDate.commits.map(c => c.hash));
+    const next = await history(root, 2, undefined, 2, order);
+    assert.deepEqual(next.commits.map(c => c.hash), expected.slice(2, 4));
+    const target = await history(root, 1, a2, 0, order);
+    assert.equal(target.offset, expected.indexOf(a2));
+    assert.equal(target.commits[0].hash, a2);
+  }
+});
+
 test('whole-file staging distinguishes the index, working tree, and unborn HEAD', async t => {
   const { root, git, write } = repository(t);
-  assert.deepEqual(await history(root, 20), []);
+  assert.deepEqual(await history(root, 20), { offset: 0, commits: [], hasMore: false });
   const name = process.platform === 'win32' ? 'file [1].txt' : 'file [1]\nü.txt';
   write(name, 'first\n');
   let [entry] = await status(root);
@@ -37,7 +68,7 @@ test('whole-file staging distinguishes the index, working tree, and unborn HEAD'
   assert.equal((await status(root))[0].status, '??');
   await mutate(root, 'stage');
   git('commit', '-qm', 'root');
-  const [commit] = await history(root, 10);
+  const [commit] = (await history(root, 10)).commits;
   assert.deepEqual(commit.parents, []);
   [entry] = await files(root, commit.hash);
   assert.equal(entry.path, name);
@@ -58,7 +89,7 @@ test('history and diffs compare a merge against its first parent and preserve re
   write('other', 'main content\n');
   git('add', '.'); git('commit', '-qm', 'main work');
   git('merge', '-q', '--no-ff', 'topic', '-m', 'join');
-  const [merge] = await history(root, 1);
+  const [merge] = (await history(root, 1)).commits;
   const [preview] = await recentHistory(root);
   assert.deepEqual(preview, { ...merge, refs: '' });
   assert.equal(merge.parents.length, 2);

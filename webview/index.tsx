@@ -1,8 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Change, Commit, Operation, SidebarChange, SidebarLayout } from '../src/types';
+import type { Change, Commit, HistoryOrder, Operation, SidebarChange, SidebarLayout } from '../src/types';
 import { Diff } from './diff';
 import { layout, type GraphRow } from './graph';
+import { historyLimit, useHistory } from './history';
 import { preferences, remember, rpc, useQuery } from './rpc';
 import { Sidebar, Toolbar } from './sidebar';
 import { useMenu, ActionMenu, type Menus } from './menu';
@@ -12,9 +13,10 @@ import './style.css';
 const palette = ['blue', 'purple', 'green', 'orange', 'yellow', 'red'];
 const tone = (i: number) => 'var(--lane-' + palette[i % palette.length] + ')';
 const x = (i: number) => 8 + i * 13;
-function Graph({ row, width }: { row: GraphRow; width: number }) {
+const laneWidth = (count: number) => x(count - 1) + 5;
+function Graph({ row }: { row: GraphRow }) {
   return (
-    <svg aria-hidden="true" height="30" width={width} className="lanes">
+    <svg aria-hidden="true" height="30" width={laneWidth(row.laneCount)} className="lanes">
       {row.above.map((e, i) => (
         <path key={'a' + i} d={'M' + x(e.from) + ' 0 V15'} stroke={tone(e.color)} />
       ))}
@@ -160,7 +162,10 @@ function FileGroup({
   );
 }
 
-function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout }: { worktreeRevision: number; sidebarLayout: SidebarLayout; root: string; revision: number; refresh: () => void }) {
+function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order, setOrder }: {
+  worktreeRevision: number; sidebarLayout: SidebarLayout; root: string; revision: number; refresh: () => void;
+  order: HistoryOrder; setOrder: (order: HistoryOrder) => void;
+}) {
   const [sidebarWidth, setSidebarWidth] = useState(sidebarLayout.width);
   function saveSidebar(change: SidebarChange) {
     void rpc('saveSidebar', { root, ...change }).catch(error => setFailure(error.message));
@@ -183,7 +188,6 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout }: { wo
   }
   const [historyTarget, setHistoryTarget] = useState<string>();
   const revealOnLoad = useRef<string | undefined>(undefined);
-  const [limit, setLimit] = useState(150);
   const [hash, setHash] = useState('');
   const [histFile, setHistFile] = useState('');
   const [localFile, setLocalFile] = useState('');
@@ -198,16 +202,16 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout }: { wo
   const graphScroll = useRef<HTMLDivElement>(null);
   const scrollTop = useRef(0);
   const [viewport, setViewport] = useState({ top: 0, height: 450 });
-  const history = useQuery('history', { root, limit, target: historyTarget }, revision);
-  const recent = useQuery('recentHistory', !history && !historyTarget && limit === 150 ? { root } : null, 0);
-  const preview = !history && !!recent?.value?.length && !historyTarget && limit === 150;
+  const { history, loadMore } = useHistory(root, historyTarget, order, revision);
+  const recent = useQuery('recentHistory', !history && !historyTarget ? { root } : null, 0);
+  const preview = !history && !!recent?.value?.length && !historyTarget;
   const status = useQuery('status', { root }, worktreeRevision);
   const amendHead = amend?.original?.head;
   const amendStaged = useQuery('amendStaged', amendHead ? { root, head: amendHead } : null, worktreeRevision);
   const localEntries = amend
     ? status?.value && amendStaged?.value && [...amendStaged.value, ...status.value.filter(c => c.group !== 'staged')]
     : status?.value;
-  const commits = history?.value ?? (preview ? recent?.value : undefined);
+  const commits = history?.page?.commits ?? (preview ? recent?.value : undefined);
   const selected = commits?.find((c) => c.hash === hash) ?? commits?.[0];
   const files = useQuery('files', !local && selected ? { root, hash: selected.hash } : null, revision);
   const entries = local ? localEntries : files?.value;
@@ -233,7 +237,6 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout }: { wo
     const rows = commits ?? [];
     return layout(preview ? rows.map(c => ({ ...c, parents: c.parents.slice(0, 1) })) : rows);
   }, [commits, preview]);
-  const graphWidth = Math.max(30, graph.width * 13 + 10);
   const conflicts = status?.value?.filter((c) => c.group === 'conflict') ?? [];
   const changeCount = new Set(status?.value?.map((c) => c.path)).size;
 
@@ -261,6 +264,13 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout }: { wo
   // Keep only the visible graph rows and a small keyboard-navigation buffer in the DOM.
   const first = Math.max(0, Math.floor(viewport.top / 30) - 8);
   const last = Math.min(commits?.length ?? 0, Math.ceil((viewport.top + viewport.height) / 30) + 8);
+  const count = commits?.length ?? 0;
+  const nearEnd = viewport.top + viewport.height >= (count - 20) * 30;
+  useEffect(() => {
+    if (!local && nearEnd && history?.page?.hasMore && count < historyLimit && !history.loadingMore && !history.error) {
+      loadMore();
+    }
+  }, [local, nearEnd, history, count, loadMore]);
 
   async function run(label: string, task: () => Promise<void>) {
     if (locked.current) throw new Error('Another operation is running.');
@@ -345,7 +355,6 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout }: { wo
     } else {
       revealOnLoad.current = tip;
       setHistoryTarget(tip);
-      setLimit(150);
     }
   }
   return (
@@ -384,13 +393,24 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout }: { wo
           <>
             <section className="history" style={{ height: height + '%' }}>
               <div className="graph-head">
-                <strong>Commit graph {preview && <small>First-parent history · Loading all refs…</small>} {historyTarget && <button className="bulk" onClick={() => {
+                <div className="graph-controls">
+                  <strong>Commit graph</strong>
+                  <select aria-label="Commit sort order" title="Commit sort order" value={order} onChange={event => {
+                    scrollTop.current = 0;
+                    revealOnLoad.current = historyTarget;
+                    setHash(historyTarget ?? '');
+                    setOrder(event.currentTarget.value === 'topological' ? 'topological' : 'date');
+                  }}>
+                    <option value="date">Date order</option>
+                    <option value="topological">Topological order</option>
+                  </select>
+                  {preview && <small>First-parent history · Loading all refs…</small>} {historyTarget && <button className="bulk" onClick={() => {
                   revealOnLoad.current = undefined;
                   scrollTop.current = 0;
                   setHash('');
                   setHistoryTarget(undefined);
-                  setLimit(150);
-                }}>Back to latest</button>}</strong>
+                }}>Back to latest</button>}
+                </div>
                 <span>Author</span>
                 <span>Date</span>
               </div>
@@ -404,10 +424,8 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout }: { wo
                   }
                 }}
               >
-                {history?.error ? (
-                  <p role="alert">{history.error}</p>
-                ) : !commits ? (
-                  <p className="empty">Loading history…</p>
+                {!commits ? (
+                  !history?.error && <p className="empty">Loading history…</p>
                 ) : !commits.length ? (
                   <p className="empty">No commits yet.</p>
                 ) : (
@@ -415,7 +433,7 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout }: { wo
                     style={{
                       paddingTop: first * 30,
                       paddingBottom: (commits.length - last) * 30,
-                      minWidth: graphWidth + 340,
+                      minWidth: laneWidth(graph.width) + 340,
                     }}
                   >
                     {commits.slice(first, last).map((c, index) => {
@@ -444,7 +462,7 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout }: { wo
                           }}
                         >
                           <span className="summary">
-                            <Graph row={graph.rows[i]} width={graphWidth} />
+                            <Graph row={graph.rows[i]} />
                             {c.refs && (
                               <span className="ref-label" title={c.refs}>
                                 {c.refs}
@@ -461,12 +479,9 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout }: { wo
                     })}
                   </div>
                 )}
-                {commits && commits.length >= limit && limit < 10000 && (
-                  <button className="more" onClick={() => setLimit((n) => Math.min(10000, n + 150))}>
-                    Load more commits
-                  </button>
-                )}
-                {commits?.length === 10000 && (
+                {history?.error && <p role="alert">{history.error}</p>}
+                {history?.loadingMore && <p className="empty" role="status">Loading older commits…</p>}
+                {history?.page?.hasMore && count === historyLimit && (
                   <p className="empty">Showing 10,000 commits.</p>
                 )}
               </div>
@@ -549,6 +564,7 @@ function App() {
   const [listRevision, setListRevision] = useState(0);
   const [worktreeRevision, setWorktreeRevision] = useState(0);
   const [chosen, choose] = useState<string>();
+  const [chosenOrder, chooseOrder] = useState<HistoryOrder>();
   const [selectionError, setSelectionError] = useState('');
   const refresh = () => {
     setRevision(n => n + 1);
@@ -604,7 +620,11 @@ function App() {
       {repos?.error || sidebar?.error ? (
         <p role="alert">{repos?.error || sidebar?.error}</p>
       ) : root && sidebar?.value ? (
-        <Repo worktreeRevision={worktreeRevision} sidebarLayout={sidebar.value} key={root} root={root} revision={revision} refresh={refresh} />
+        <Repo worktreeRevision={worktreeRevision} sidebarLayout={sidebar.value} key={root} root={root} revision={revision} refresh={refresh}
+          order={chosenOrder ?? repos?.value?.historyOrder ?? 'date'} setOrder={order => {
+            chooseOrder(order);
+            void rpc('setHistoryOrder', { root, order }).catch(error => setSelectionError(error.message));
+          }} />
       ) : (
         <p className="empty">
           {root ? 'Loading repository…' : repos ? 'Open a workspace folder containing a Git repository.' : 'Finding repositories…'}
