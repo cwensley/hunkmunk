@@ -14,6 +14,12 @@
     "Visualization"
   ],
   "main": "./dist/extension.js",
+  "files": [
+    "dist/extension.js",
+    "dist/webview.js",
+    "dist/webview.css",
+    "docs/assets/hunkmunk.svg"
+  ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": false
@@ -68,6 +74,7 @@
   },
   "scripts": {
     "build": "npm run typecheck && node scripts/build.mjs",
+    "package:vsix": "npm exec --yes --package=@vscode/vsce@4.1.1 -- vsce package --no-dependencies --no-rewrite-relative-links --allow-missing-repository --skip-license",
     "watch": "node scripts/build.mjs --watch",
     "typecheck": "tsc --noEmit",
     "demo": "node scripts/demo.mjs",

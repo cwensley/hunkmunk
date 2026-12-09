@@ -9,6 +9,13 @@
       "group": { "kind": "build", "isDefault": true }
     },
     {
+      "label": "Hunkmunk: Package VSIX",
+      "type": "npm",
+      "script": "package:vsix",
+      "detail": "Build an installable .vsix file in the project root.",
+      "problemMatcher": ["$tsc"]
+    },
+    {
       "label": "Hunkmunk: Watch",
       "type": "npm",
       "script": "watch",

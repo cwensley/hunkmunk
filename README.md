@@ -4,6 +4,12 @@
 
 Hunkmunk opens Git history and working changes in a VS Code editor. Select a commit to see its changed files, then select a file to read the diff. Open **Local Changes** to stage edits and commit them. The sidebar lists local branches and groups remote branches by remote. Fetch, pull, and push are available in the repository toolbar. The centered header status shows the active Git operation. Click **Operation log** to open live Git output and the history of operations from this VS Code session.
 
+## Install on another machine
+
+On the build machine, use Node.js 22 or later and run `npm ci` in the project folder. In VS Code, choose **Terminal → Run Task… → Hunkmunk: Package VSIX**. The task downloads the packaging tool on first use, builds Hunkmunk, and writes `hunkmunk-<version>.vsix` in the project root. From a terminal, run `npm run package:vsix` for the same result.
+
+Copy the VSIX to the other machine. In VS Code 1.95 or later, run **Extensions: Install from VSIX…** from the Command Palette and select the file. Open a trusted Git repository and run **Hunkmunk: Open Repository**. The destination machine needs Git 2.28 or later.
+
 ## Try the extension with F5
 
 Install Git 2.28 or later and Node.js 20.19 or later. Open this project folder in VS Code 1.95 or later and run `npm ci` in its terminal.
