@@ -57,6 +57,12 @@ export function describeBranches(info?: RepositoryInfo, statuses?: Record<string
   return result;
 }
 
+export function canSelectMergedBranch(status?: BranchStatus): boolean {
+  const state = status?.snapshot;
+  return status?.kind === 'merged' && !!state && !state.isDefaultBranch &&
+    (state.upstreamState === 'none' || state.upstreamState === 'missing');
+}
+
 export function BranchStateIcon({ status }: { status: BranchStatus }) {
   return <span className={'branch-indicator state-' + status.kind} role="img" aria-label={status.description}
     title={status.description}>{symbols[status.kind]}</span>;

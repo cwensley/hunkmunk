@@ -14,7 +14,7 @@ import { snapshotEntries, snapshotPreview } from '../src/commitInspector';
 import { searchCommits } from '../src/commitSearch';
 import { graphBranchLabels } from '../webview/graphRefs';
 import { buildBranchTree } from '../webview/branchTree';
-import { describeBranches } from '../webview/branchStatus';
+import { canSelectMergedBranch, describeBranches } from '../webview/branchStatus';
 import { availableWorktreeBranches, createWorktree, deleteWorktree, openableWorktree, worktreeForDeletion, worktrees } from '../src/worktrees';
 
 function setup(t: TestContext) {
@@ -672,6 +672,28 @@ test('local branch states distinguish missing upstreams, safe deletion and workt
   await editLocalBranch(root, 'ahead', featureTip, { kind: 'delete', force: true });
   assert.ok(!(await repositoryInfo(root)).localBranches.includes('ahead'));
   assert.equal(git(root, 'rev-parse', 'origin/main'), git(root, 'rev-parse', 'main'));
+});
+
+test('select merged branches skips live upstreams, default branches and worktrees', async t => {
+  const { root, bare, dir, git } = setup(t);
+  git(root, 'commit', '--allow-empty', '-qm', 'base');
+  git(root, 'config', 'init.defaultBranch', 'trunk');
+  git(root, 'switch', '-qc', 'current');
+  git(root, 'remote', 'add', 'team/fork', bare);
+  for (const name of ['release/stable', 'trunk', 'master', 'merged', 'occupied']) git(root, 'branch', name);
+  git(root, 'worktree', 'add', '-q', join(dir, 'other'), 'occupied');
+  git(root, 'update-ref', 'refs/remotes/team/fork/release/stable', 'HEAD');
+  git(root, 'symbolic-ref', 'refs/remotes/team/fork/HEAD', 'refs/remotes/team/fork/release/stable');
+  git(root, 'branch', '--track', 'published', 'team/fork/release/stable');
+  git(root, 'branch', '--track', 'local-upstream', 'merged');
+  git(root, 'update-ref', 'refs/remotes/origin/old', 'HEAD');
+  git(root, 'branch', '--track', 'pruned', 'origin/old');
+  git(root, 'update-ref', '-d', 'refs/remotes/origin/old');
+
+  const info = await repositoryInfo(root);
+  const states = describeBranches(info, await localBranchStatus(root, info.head));
+  assert.deepEqual(info.localBranches.filter(name => canSelectMergedBranch(states.get('refs/heads/' + name))),
+    ['merged', 'pruned']);
 });
 
 test('remote default merge detection follows the tracking remote and fetched default tip', async t => {

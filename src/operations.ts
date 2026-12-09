@@ -87,20 +87,23 @@ export async function localBranchStatus(root: string, head: string | null, ref =
     }
     return walk;
   }
-  const [mergedIntoHead, refs, remoteNames, remoteHeads] = await Promise.all([
+  const [mergedIntoHead, refs, remoteNames, remoteHeads, initialBranch] = await Promise.all([
     head ? mergedTips(head) : new Set<string>(),
     readBranchTracking(root, ref),
     git(root, ['remote']),
     git(root, ['for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)', 'refs/remotes/**/HEAD']),
+    git(root, ['config', '--default', '', '--get', 'init.defaultBranch']),
   ]);
   const remotes = remoteNames.split('\n').filter(Boolean);
   const fallback = remotes.includes('origin') ? 'origin' : remotes.length === 1 ? remotes[0] : undefined;
   const defaults = new Map<string, { name: string; tip: string }>();
+  const defaultNames = new Set(['main', 'master', initialBranch.trimEnd()]);
   for (const line of remoteHeads.split('\n').filter(Boolean)) {
     const [alias, target, tip] = line.split('\0');
     const remote = alias.slice('refs/remotes/'.length, -'/HEAD'.length);
     if (remotes.includes(remote) && target.startsWith('refs/remotes/' + remote + '/')) {
       defaults.set(remote, { name: target.slice('refs/remotes/'.length), tip });
+      defaultNames.add(target.slice(('refs/remotes/' + remote + '/').length));
     }
   }
   const result: Record<string, LocalBranchStatus> = Object.create(null);
@@ -108,6 +111,7 @@ export async function localBranchStatus(root: string, head: string | null, ref =
     const remote = trackingRemote && trackingRemote !== '.' ? trackingRemote : fallback;
     const target = remote ? defaults.get(remote) : undefined;
     result[ref] = { tip, upstream, upstreamState, counts, sync, mergedIntoHead: mergedIntoHead.has(tip), checkedOut,
+      isDefaultBranch: defaultNames.has(ref.slice('refs/heads/'.length)),
       mergedIntoRemoteDefault: target && (await mergedTips(target.tip)).has(tip) ? target.name : undefined };
   }
   return result;

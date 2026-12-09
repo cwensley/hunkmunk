@@ -2,7 +2,7 @@ import React, { startTransition, useMemo, useState } from 'react';
 import { branchOrders, type BatchBranchAction, type BranchOrder, type Operation, type RepositoryInfo, type SelectedBranch, type LayoutChange, type RepositoryLayout, type StashAction, type StashEntry, type Submodule } from '../src/types';
 import { buildBranchTree, type BranchNode } from './branchTree';
 import { filterPageSize, filterSidebar, indexStashes, indexSubmodules, indexWorktrees, stashTreeLabel } from './sidebarFilter';
-import { BranchStateIcon, MissingUpstream, TrackingCounts, type BranchStatus } from './branchStatus';
+import { BranchStateIcon, canSelectMergedBranch, MissingUpstream, TrackingCounts, type BranchStatus } from './branchStatus';
 import { useQuery } from './rpc';
 import { PathTree } from './pathTree';
 import type { Menus, MenuItem } from './menu';
@@ -243,7 +243,7 @@ export function Sidebar({
   function localBranchMenu(): MenuItem[][] {
     if (selection.size > 1) return selectionMenu();
     const merged = (info?.localBranches ?? []).filter(name =>
-      branchStates.get('refs/heads/' + name)?.kind === 'merged' &&
+      canSelectMergedBranch(branchStates.get('refs/heads/' + name)) &&
       (!query || query === 'local branches' || name.toLowerCase().includes(query)));
     const selectionItems: MenuItem[] = [
       { label: `Select merged branches (${merged.length})`, disabled: !merged.length, run: () => {

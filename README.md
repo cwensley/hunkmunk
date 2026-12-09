@@ -75,7 +75,7 @@ Right-click **Local branches** and use the **Sort branches** choices to set alph
 
 Choose **New branch…** from the same menu to create a local branch at the current commit. Double-click the new branch when you want to check it out.
 
-**Select merged branches** selects local branches marked ✓ under the current tree filter, including branches inside collapsed folders. The merge status accounts for the current checkout and the fetched remote default branch. Branches checked out in a worktree are excluded. Cmd-click (Ctrl-click on Windows/Linux) to add or remove individual branches.
+**Select merged branches** selects merged local branches under the current tree filter, including branches inside collapsed folders, when they have no upstream or their upstream is gone. It skips branches checked out in any worktree, each fetched remote’s default branch, the configured `init.defaultBranch`, and the conventional names `main` and `master`. Cmd-click (Ctrl-click on Windows/Linux) to add or remove individual branches.
 
 With multiple branches selected, right-click any selected branch or **Local branches**. Each action shows how many branches it applies to. **Fast-forward to upstream** advances branches that are behind their locally recorded upstream and free in every worktree. Fetch first to include the latest remote commits. **Push to upstream** pushes branches that are ahead of their configured remote branch. **Delete local branches** lists the branches for confirmation and flags any that need force deletion. **Copy selected branch names** copies one name per line.
 

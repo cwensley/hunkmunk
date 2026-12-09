@@ -82,6 +82,7 @@ export interface LocalBranchStatus {
   upstreamState: 'none' | 'missing' | 'contains' | 'unmerged' | 'unknown';
   mergedIntoHead: boolean;
   mergedIntoRemoteDefault?: string; // Remote-tracking branch that contains this tip, e.g. origin/main.
+  isDefaultBranch: boolean;
   checkedOut: boolean;
 }
 
