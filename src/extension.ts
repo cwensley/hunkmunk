@@ -1,8 +1,10 @@
 import * as vscode from 'vscode';
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
+import { lstat, realpath } from 'node:fs/promises';
 import * as git from './git';
 import { OperationLog } from './operationLog';
+import { conflictVersions, rebaseState, resolveConflict, resumeRebase, startRebase } from './rebase';
 import { applyBranchSelection } from './branchSelection';
 import { createStash, editStash, listStashes } from './stashes';
 import { pickCommit } from './commitPicker';
@@ -211,6 +213,51 @@ export function activate(context: vscode.ExtensionContext) {
       const root = params.root;
       if (typeof root !== 'string' || !allowed.has(root)) throw new Error('Open a repository in this workspace.');
       switch (method) {
+        case 'rebaseState': return rebaseState(root);
+        case 'startRebase': {
+          const target = commitHash(params.target), head = commitHash(params.head);
+          const { branch, ref } = params;
+          if (typeof branch !== 'string' || !branch || (ref !== undefined && (typeof ref !== 'string' ||
+              !/^refs\/(heads|remotes)\/.+/.test(ref) || ref.includes('\0')))) throw new Error('Select a branch or commit to rebase onto.');
+          const name = typeof ref === 'string' ? ref.replace(/^refs\/(heads|remotes)\//, '') : target.slice(0, 10);
+          const answer = await vscode.window.showWarningMessage(`Rebase ${branch} onto ${name}?`,
+            { modal: true, detail: `Git will replay commits from ${branch} onto ${target.slice(0, 10)}. Replayed commits receive new hashes.` }, 'Rebase');
+          if (answer !== 'Rebase' || closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
+          return startRebase(root, branch, head, target, ref,
+            vscode.workspace.getConfiguration('hunkmunk', vscode.Uri.file(root)).get<boolean>('autoStash', false));
+        }
+        case 'resumeRebase': {
+          const { action, token } = params;
+          if (typeof token !== 'string' || (action !== 'continue' && action !== 'skip' && action !== 'abort')) throw new Error('Select a rebase action.');
+          if (action !== 'continue') {
+            const button = action === 'skip' ? 'Skip Commit' : 'Abort Rebase';
+            const detail = action === 'skip' ? 'Git will drop the commit being replayed and its conflict resolutions.'
+              : 'Git will restore the original branch tip and discard resolutions made during this rebase.';
+            if (await vscode.window.showWarningMessage(button + '?', { modal: true, detail }, button) !== button ||
+                closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
+          }
+          return resumeRebase(root, action, token);
+        }
+        case 'conflictVersions':
+          if (!validPath(params.path)) throw new Error('Select a conflicted file.');
+          return conflictVersions(root, params.path);
+        case 'openConflictFile': {
+          if (!validPath(params.path)) throw new Error('Select a conflicted file.');
+          const file = path.join(root, params.path);
+          if (!await git.git(root, ['ls-files', '-u', '-z', '--', params.path]) ||
+            !(await lstat(file)).isFile() || !isInside(await realpath(root), await realpath(file))) {
+            throw new Error('Choose an existing conflicted file in this worktree.');
+          }
+          await vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true });
+          return;
+        }
+        case 'resolveConflict': {
+          const { path, choice, token } = params;
+          if (!validPath(path) || typeof token !== 'string' || (choice !== 'current' && choice !== 'incoming' && choice !== 'edited')) {
+            throw new Error('Select a conflicted file and a resolution.');
+          }
+          return resolveConflict(root, path, choice, token);
+        }
         case 'operationStatus': return operations.current(root);
         case 'stashes': return listStashes(root);
         case 'createStash': {

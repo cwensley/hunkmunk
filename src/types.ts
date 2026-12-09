@@ -123,3 +123,20 @@ export interface RepositoryLayout {
 }
 
 export type LayoutChange = { [K in keyof RepositoryLayout]: Pick<RepositoryLayout, K> }[keyof RepositoryLayout];
+
+export interface RebaseState {
+  branch: string;
+  onto: string;
+  commit: string;
+  step: string;
+  total: string;
+  token: string;
+}
+export type RebaseAction = 'continue' | 'skip' | 'abort';
+export type RebaseResult = { paused: boolean; conflicts: boolean };
+export type ConflictChoice = 'current' | 'incoming' | 'edited';
+export interface ConflictVersions {
+  token: string;
+  current: SnapshotPreview | null;
+  incoming: SnapshotPreview | null;
+}

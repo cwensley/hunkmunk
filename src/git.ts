@@ -10,7 +10,7 @@ import type { Change, Commit, HistoryOrder, HistoryPage } from './types';
 const diffLimit = 512 * 1024;
 const diffTooLarge = 'Diff exceeds the preview limit (512 KiB).';
 const diffOptions = ['--no-ext-diff', '--no-textconv', '--no-color', '--find-renames', '--unified=3'];
-const queues = new Map<string, Promise<void>>();
+const queues = new Map<string, Promise<unknown>>();
 
 // A submodule can be deinitialized while its tab is open. Stop discovery at
 // its parent directory so a command cannot fall back to the parent repository.
@@ -281,9 +281,9 @@ export async function mutate(root: string, action: 'stage' | 'unstage', change?:
   return withRepositoryWrite(root, () => updateIndex(root, action, change, amendHead));
 }
 
-export async function withRepositoryWrite(root: string, work: () => Promise<void>): Promise<void> {
+export async function withRepositoryWrite<T>(root: string, work: () => Promise<T>): Promise<T> {
   const previous = queues.get(root) ?? Promise.resolve();
   const next = previous.catch(() => {}).then(work);
   queues.set(root, next);
-  try { await next; } finally { if (queues.get(root) === next) queues.delete(root); }
+  try { return await next; } finally { if (queues.get(root) === next) queues.delete(root); }
 }

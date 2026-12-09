@@ -650,3 +650,26 @@ time {
     overflow: auto;
   }
 }
+
+.rebase-controls, .conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--edge);
+  background: var(--side);
+}
+.rebase-controls > div { flex: 1 1 200px; overflow-wrap: anywhere; }
+.rebase-controls small { display: block; color: var(--subtle); }
+.rebase-controls button, .conflict-actions button { margin-left: 0; }
+.conflict-pane { overflow: auto; }
+.conflict-help, .conflict-side p { margin: 8px 10px; }
+.conflict-sides {
+  flex: 1; min-height: 100px; display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+}
+.conflict-side { min-width: 0; overflow: auto; border-inline-end: 1px solid var(--edge); }
+.conflict-side .pane-title { position: sticky; top: 0; }
+.conflict-side pre { margin: 8px; font-family: var(--vscode-editor-font-family, monospace); }

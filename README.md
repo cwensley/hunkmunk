@@ -53,7 +53,11 @@ Local and remote branches appear beside their commit in the graph. When a local 
 
 Double-click a local branch to check it out. Double-click a branch under **Remotes** to switch to its local tracking branch, or create and check out a same-named tracking branch if it has none. If several local branches track it, choose one from the menu.
 
-To carry local edits across a Hunkmunk branch switch or pull, enable **Hunkmunk: Auto Stash** (`hunkmunk.autoStash`) in VS Code Settings. It defaults to off. Hunkmunk temporarily stashes staged edits, unstaged edits, and untracked files in the active repository, then reapplies them with their staging state. Each submodule has its own working tree and stash.
+Right-click a local branch, remote-tracking branch, or commit and choose **Rebase … onto …** to replay the checked-out branch on that target. Confirm the branch names before starting.
+
+If Git stops on a conflict, Hunkmunk opens **Local Changes**. Select a file under **Conflicts** to compare its two versions. **Keep current** takes the version on the new base, including commits already replayed. **Accept incoming** takes the version from the commit being replayed. Each choice resolves and stages the whole file, including a deletion when that side deleted it. To combine edits, choose **Open file in editor**, edit and save it, then choose **Stage edited file as resolved**. Once all conflicts are resolved, choose **Continue rebase**. **Skip commit** drops the current commit and **Abort rebase** restores the original branch tip. Reopening Hunkmunk picks up a paused rebase in that worktree.
+
+To carry local edits across a Hunkmunk branch switch or pull, enable **Hunkmunk: Auto Stash** (`hunkmunk.autoStash`) in VS Code Settings. It defaults to off. Hunkmunk temporarily stashes staged edits, unstaged edits, and untracked files in the active repository, then reapplies them with their staging state. Each submodule has its own working tree and stash. For rebases, this setting enables Git’s native rebase autostash for tracked edits.
 
 If the switch or pull fails, Hunkmunk still attempts to restore your edits. If reapplying conflicts, the error identifies the saved stash and whether the Git action completed. Check **Local Changes** for conflicts and inspect the saved edits with `git stash show -u -p <stash-hash>`.
 

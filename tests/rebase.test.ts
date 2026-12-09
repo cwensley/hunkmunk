@@ -1,0 +1,81 @@
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { conflictVersions, rebaseState, resolveConflict, resumeRebase, startRebase } from '../src/rebase';
+
+function fixture(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), 'hunkmunk-rebase-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trimEnd();
+  const write = (path: string, content: string) => writeFileSync(join(root, path), content);
+  const commit = () => { git('add', '-A'); git('commit', '-qm', 'step'); return git('rev-parse', 'HEAD'); };
+  git('init', '-qb', 'main');
+  git('config', 'user.name', 'Test'); git('config', 'user.email', 'test@example.org'); git('config', 'commit.gpgSign', 'false');
+  const paths = ['keep', 'take [1]', 'edited', 'deleted'];
+  paths.forEach(path => write(path, 'base'));
+  const base = commit();
+  git('switch', '-qc', 'topic');
+  paths.forEach(path => write(path, 'topic'));
+  const first = commit();
+  write('edited', 'second commit'); const head = commit();
+  git('switch', '-q', 'main');
+  paths.forEach(path => write(path, 'main'));
+  git('rm', '-f', 'deleted');
+  const target = commit();
+  git('switch', '-q', 'topic');
+  return { root, head, target, first, base, git, write };
+}
+
+test('conflicted rebase previews and stages either side, a deletion and manual edits across consecutive stops', async t => {
+  const { root, head, target, first, git, write } = fixture(t);
+  assert.deepEqual(await startRebase(root, 'topic', head, target, 'refs/heads/main', false), { paused: true, conflicts: true });
+  const state = (await rebaseState(root))!;
+  assert.equal(state.branch, 'topic'); assert.equal(state.commit, first); assert.equal(state.onto, target);
+  await assert.rejects(resumeRebase(root, 'continue', state.token), /Resolve each/);
+  const current = await conflictVersions(root, 'keep');
+  assert.deepEqual(current.current, { text: 'main' }); assert.deepEqual(current.incoming, { text: 'topic' });
+  await assert.rejects(resolveConflict(root, 'keep', 'current', 'stale'), /conflict changed/);
+  await resolveConflict(root, 'keep', 'current', current.token);
+  const incoming = await conflictVersions(root, 'take [1]');
+  await resolveConflict(root, 'take [1]', 'incoming', incoming.token);
+  const deleted = await conflictVersions(root, 'deleted');
+  assert.equal(deleted.current, null);
+  await resolveConflict(root, 'deleted', 'current', deleted.token);
+  write('edited', 'manual resolution');
+  await resolveConflict(root, 'edited', 'edited', (await conflictVersions(root, 'edited')).token);
+  assert.equal(git('ls-files', '-u'), '');
+  assert.deepEqual(await resumeRebase(root, 'continue', state.token), { paused: true, conflicts: true });
+  const next = (await rebaseState(root))!;
+  assert.notEqual(state.token, next.token);
+  await assert.rejects(resumeRebase(root, 'skip', state.token), /step changed/);
+  assert.deepEqual(await resumeRebase(root, 'skip', next.token), { paused: false, conflicts: false });
+  assert.equal(await rebaseState(root), null);
+  assert.equal(git('branch', '--show-current'), 'topic');
+  assert.equal(git('rev-parse', 'HEAD^'), target);
+  assert.equal(git('show', 'HEAD:keep'), 'main');
+  assert.equal(git('show', 'HEAD:take [1]'), 'topic');
+  assert.equal(git('show', 'HEAD:edited'), 'manual resolution');
+  assert.equal(git('ls-files', '--', 'deleted'), '');
+});
+
+test('rebase guards the current tip and target, preserves dirty work, and can abort from a linked worktree', async t => {
+  const { root, head, target, base, git, write } = fixture(t);
+  await assert.rejects(startRebase(root, 'topic', head, head, undefined, false), /different commit/);
+  await assert.rejects(startRebase(root, 'main', head, target, undefined, false), /checked-out branch changed/);
+  await assert.rejects(startRebase(root, 'topic', head, base, 'refs/heads/main', false), /target branch moved/);
+  write('edited', 'local dirty work');
+  await assert.rejects(startRebase(root, 'topic', head, target, undefined, false));
+  assert.equal(await rebaseState(root), null);
+  git('restore', 'edited');
+  const linked = join(root, 'linked');
+  git('worktree', 'add', '-qb', 'linked-topic', linked, head);
+  writeFileSync(join(linked, 'edited'), 'local dirty work');
+  assert.equal((await startRebase(linked, 'linked-topic', head, target, undefined, true)).paused, true);
+  assert.equal(await rebaseState(root), null);
+  await resumeRebase(linked, 'abort', (await rebaseState(linked))!.token);
+  assert.equal(git('-C', linked, 'rev-parse', 'HEAD'), head);
+  assert.match(git('-C', linked, 'diff'), /local dirty work/);
+});

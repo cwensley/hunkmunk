@@ -31,7 +31,10 @@ export async function snapshotEntries(root: string, hash: string, folder: string
 }
 
 export async function snapshotPreview(root: string, hash: string, path: string): Promise<SnapshotPreview> {
-  const object = hash + ':' + path;
+  return blobPreview(root, hash + ':' + path);
+}
+
+export async function blobPreview(root: string, object: string): Promise<SnapshotPreview> {
   const size = Number(await git(root, ['cat-file', '-s', object]));
   if (size > 512 * 1024) return { notice: 'File exceeds the 512 KiB preview limit.' };
   const text = await git(root, ['cat-file', 'blob', object]);
