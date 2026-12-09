@@ -1,5 +1,7 @@
+import { StatusMessage } from './statusMessages';
 import React, { useMemo, useState } from 'react';
-import type { Change } from '../src/types';
+import type { Change, DiffPreview } from '../src/types';
+import { ImageDiff } from './imageDiff';
 
 type Line = { text: string; kind: string; old?: number; next?: number };
 function linesOf(patch: string) {
@@ -29,7 +31,8 @@ function linesOf(patch: string) {
   return lines;
 }
 
-export function Diff({ change, patch, error }: { change?: Change; patch?: string; error?: string }) {
+export function Diff({ change, preview, error }: { change?: Change; preview?: DiffPreview; error?: string }) {
+  const patch = preview?.kind === 'text' ? preview.patch : undefined;
   const [limit, setLimit] = useState(500);
   const lines = useMemo(() => linesOf(patch ?? ''), [patch]);
   const title = change?.oldPath ? change.oldPath + ' → ' + change.path : change?.path;
@@ -48,9 +51,11 @@ export function Diff({ change, patch, error }: { change?: Change; patch?: string
         )}
       </div>
       {error ? (
-        <p role="alert">{error}</p>
+        <StatusMessage message={error} />
       ) : !change ? (
         <p className="empty">Select a file to see its changes.</p>
+      ) : preview?.kind === 'image' ? (
+        <ImageDiff preview={preview} />
       ) : patch === undefined ? (
         <p className="empty">Loading diff…</p>
       ) : !lines.length ? (

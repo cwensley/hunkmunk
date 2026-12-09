@@ -1,3 +1,4 @@
+import { StatusMessage } from './statusMessages';
 import React, { startTransition, useMemo, useState } from 'react';
 import { branchOrders, type BatchBranchAction, type BranchOrder, type Operation, type RepositoryInfo, type SelectedBranch, type LayoutChange, type RepositoryLayout, type StashAction, type StashEntry, type Submodule } from '../src/types';
 import { buildBranchTree, type BranchNode } from './branchTree';
@@ -34,7 +35,8 @@ export function Toolbar({
   root,
   refresh,
   newStash,
-}: Actions & { root: string; refresh: () => void; newStash?: MenuItem }) {
+  clean,
+}: Actions & { root: string; refresh: () => void; clean: () => void; newStash?: MenuItem }) {
   const remotes = info?.remotes ?? [];
   const branch = info?.branch;
   const remoteFetches: MenuItem[] = remotes.map((remote) => ({
@@ -65,6 +67,7 @@ export function Toolbar({
   const context = [
     [...primaryFetch, pullItem, ...pushItems],
     otherFetches,
+    [{ label: 'Clean repository…', run: clean, disabled: busy || !info?.head }],
     [{ label: 'Refresh repository', run: refresh }, { label: 'Copy repository path', run: () => copy(root) }],
   ];
   const button = (text: string, groups: MenuItem[][]) => {
@@ -298,13 +301,9 @@ export function Sidebar({
     }
     return byUpstream;
   }, [info]);
-  const tips = useMemo(() => new Set([
-    ...(info?.localBranches.map(branch => info.branchTips['refs/heads/' + branch]) ?? []),
-    ...(info?.remoteBranches.map(({ remote, branch }) => info.branchTips['refs/remotes/' + remote + '/' + branch]) ?? []),
-  ]), [info]);
   const head = info?.head;
   const activeCommit = selectedCommit ?? head;
-  const showHead = head && (!tips.has(head) || (activeCommit && !tips.has(activeCommit))) &&
+  const showHead = head && !info?.branch &&
     (!query || 'head'.includes(query) || head.includes(query));
   const showLocals = !query || !!(tree.leading.length || tree.locals.length);
   const showRemotes = !query || !!tree.remotes.length;
@@ -459,7 +458,7 @@ export function Sidebar({
           <summary {...menus.bindings('Worktrees', [[{ label: 'Create Worktree…', run: createWorktree, disabled: busy }]])}
             onClick={e => toggleNode(e, 'worktrees:collapsed')}>Worktrees</summary>
           {showWorktrees && <div className="tree-children">
-            {worktrees?.error ? <p role="alert">{worktrees.error}</p> : !worktrees?.value || !visibleWorktrees
+            {worktrees?.error ? <StatusMessage message={worktrees.error} /> : !worktrees?.value || !visibleWorktrees
               ? <p className="empty">Loading worktrees…</p>
               : visibleWorktrees.map(entry => {
                 const open = () => { if (!entry.prunable) openWorktree(entry.path); };
@@ -477,9 +476,9 @@ export function Sidebar({
           </div>}
         </details>}
         {noMatches && <p className="empty" role="status">No matching items</p>}
-        {activity?.error && <p role="alert">{activity.error}</p>}
+        {activity?.error && <StatusMessage message={activity.error} />}
         {error ? (
-          <p role="alert">{error}</p>
+          <StatusMessage message={error} />
         ) : !info ? (
           <p className="empty">Loading branches…</p>
         ) : (
@@ -547,7 +546,7 @@ export function Sidebar({
                 Stashes{stashes?.value && <small> · {stashes.value.length}</small>}
               </summary>
               {nodeOpen('stashes') && <div className="tree-children">
-                {stashes?.error ? <p role="alert">{stashes.error}</p> : !visibleStashes ? <p className="empty">Loading stashes…</p>
+                {stashes?.error ? <StatusMessage message={stashes.error} /> : !visibleStashes ? <p className="empty">Loading stashes…</p>
                   : !visibleStashes.length ? <p className="empty">No stashes</p>
                   : visibleStashes.map(entry => {
                     const ref = `stash@{${entry.index}}`;
@@ -568,7 +567,7 @@ export function Sidebar({
               <button className="new-stash" aria-label="New stash" title={newStash.label}
                 disabled={newStash.disabled} onClick={newStash.run}>+</button>
             </div>}
-            {modules?.error && <p role="alert">{modules.error}</p>}
+            {modules?.error && <StatusMessage message={modules.error} />}
             {!!visibleModules?.length && <details className="tree-section" open={nodeOpen('submodules')}>
               <summary onClick={e => toggleNode(e, 'submodules')}>Submodules</summary>
               {nodeOpen('submodules') && <div className="tree-children">

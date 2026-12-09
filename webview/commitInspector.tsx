@@ -1,3 +1,4 @@
+import { StatusMessage } from './statusMessages';
 import React, { useState } from 'react';
 import type { Commit, SnapshotEntry } from '../src/types';
 import { rpc, useQuery } from './rpc';
@@ -27,7 +28,7 @@ export function CommitMetadata({ root, commit, reveal, copy }: {
   root: string; commit: Commit; reveal: (hash: string) => void; copy: (text: string) => void;
 }) {
   const response = useQuery('commitDetails', { root, hash: commit.hash }, 0);
-  if (response?.error) return <p role="alert">{response.error}</p>;
+  if (response?.error) return <StatusMessage message={response.error} />;
   const data = response?.value;
   if (!data) return <p className="empty">Loading commit details…</p>;
   return <article className="commit-metadata">
@@ -49,7 +50,7 @@ function SnapshotDirectory(props: DirectoryProps) {
   const { root, hash, path, all, selected, select } = props;
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const listing = useQuery('snapshotEntries', { root, hash, path, untrackedParent: props.untrackedParent }, 0);
-  if (listing?.error) return <p role="alert">{listing.error}</p>;
+  if (listing?.error) return <StatusMessage message={listing.error} />;
   if (!listing?.value) return <p className="empty">Loading folder…</p>;
   if (!listing.value.length) return <p className="empty">Empty folder</p>;
   return <>{listing.value.map(entry => {
@@ -101,7 +102,7 @@ export function SnapshotBrowser({ root, hash, untrackedParent, width, divider, m
       {file && <div className="pane-title"><strong title={file.path}>{file.path}</strong></div>}
       {!file ? <p className="empty">Select a file to see its contents at this commit.</p>
         : file.entry.kind === 'submodule' ? <p className="snapshot-notice">Submodule commit <code>{file.entry.oid}</code></p>
-        : result?.error ? <p role="alert">{result.error}</p>
+        : result?.error ? <StatusMessage message={result.error} />
         : !result?.value ? <p className="empty">Loading file…</p>
         : 'notice' in result.value ? <p className="empty">{result.value.notice}</p>
         : result.value.text ? <pre className="snapshot-text" tabIndex={0}>{result.value.text}</pre>

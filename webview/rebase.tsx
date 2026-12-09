@@ -1,3 +1,4 @@
+import { StatusMessage } from './statusMessages';
 import React from 'react';
 import type { ConflictChoice, RebaseAction, IntegrationState, SnapshotPreview } from '../src/types';
 import { useQuery } from './rpc';
@@ -39,7 +40,7 @@ export function ConflictPane({ root, path, revision, state, busy, resolve, open 
   }
   return <section className="diff conflict-pane" aria-label="Resolve file conflict">
     <div className="pane-title"><strong title={path}>{path}</strong><small>Conflict</small></div>
-    {versions?.error ? <p role="alert">{versions.error}</p> : !data ? <p className="empty">Loading conflict…</p> : <>
+    {versions?.error ? <StatusMessage message={versions.error} /> : !data ? <p className="empty">Loading conflict…</p> : <>
       {state && <p className="conflict-help">{state.kind === 'merge'
         ? `Current is the version on ${state.branch}. Incoming is from the commit being merged.`
         : 'Current is the version on the rebased branch so far. Incoming is from the commit being replayed.'}</p>}

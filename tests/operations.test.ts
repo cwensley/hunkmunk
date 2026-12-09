@@ -14,6 +14,7 @@ import { snapshotEntries, snapshotPreview } from '../src/commitInspector';
 import { searchCommits } from '../src/commitSearch';
 import { graphBranchLabels } from '../webview/graphRefs';
 import { buildBranchTree } from '../webview/branchTree';
+import { historyPageRequest, mergeHistoryPage } from '../webview/historyPages';
 import { canSelectMergedBranch, describeBranches } from '../webview/branchStatus';
 import { availableWorktreeBranches, createWorktree, deleteWorktree, openableWorktree, worktreeForDeletion, worktrees } from '../src/worktrees';
 
@@ -546,6 +547,20 @@ test('revealing a branch outside the loaded graph uses its exact ref and keeps a
   const rest = await history(root, all.length - page.offset - 5, undefined, page.offset + 5);
   assert.equal(rest.hasMore, false);
   assert.deepEqual([...page.commits, ...rest.commits], all.slice(page.offset));
+  for (const order of ['date', 'topological'] as const) {
+    const full = await history(root, 100, undefined, 0, order);
+    let window = await history(root, 5, oldTip, 0, order);
+    assert.ok(window.offset > 0);
+    while (window.offset > 0) {
+      const request = historyPageRequest(window, 'newer', 7, 100)!;
+      const newer = await history(root, request.limit, undefined, request.offset, order);
+      const merged = mergeHistoryPage(window, newer, 'newer');
+      assert.ok(merged);
+      window = merged;
+    }
+    assert.deepEqual(window.commits, full.commits);
+    assert.equal(window.hasMore, false);
+  }
   assert.equal(git(root, 'branch', '--show-current'), 'main');
 });
 

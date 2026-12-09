@@ -5,12 +5,14 @@ import { lstat, realpath } from 'node:fs/promises';
 import * as git from './git';
 import { resetBranch, type ResetMode } from './branchTarget';
 import { OperationLog } from './operationLog';
+import { hideApplication } from './nativeApplication';
 import { conflictVersions, integrationState, resumeMerge, startMerge, resolveConflict, resumeRebase, startRebase } from './rebase';
 import { applyBranchSelection } from './branchSelection';
 import { createStash, editStash, listStashes } from './stashes';
 import { pickCommit } from './commitPicker';
 import { commitDetails, snapshotEntries, snapshotPaths, snapshotPreview } from './commitInspector';
 import { discard, formerSubmodulePaths, prepareDiscard } from './discard';
+import { cleanRepository, prepareClean, type CleanMode } from './clean';
 import { Repositories } from './repositories';
 import { columns, PanelPlacement, type Layout } from './panelPlacement';
 import { isInside, moduleParent, openableSubmodule, submodules } from './submodules';
@@ -163,6 +165,7 @@ export function activate(context: vscode.ExtensionContext) {
 
   function attach(view: vscode.WebviewPanel, moduleRoot?: string) {
     panels.set(moduleRoot, view);
+    view.iconPath = vscode.Uri.joinPath(context.extensionUri, 'docs', 'assets', 'hunkmunk.png');
     view.webview.options = options;
     const webview = view.webview;
     let closed = false;
@@ -526,12 +529,34 @@ export function activate(context: vscode.ExtensionContext) {
         case 'status': return git.status(root);
         case 'files': return git.files(root, commitHash(params.hash), params.stash === true,
           params.base === undefined ? undefined : commitHash(params.base));
-        case 'diff': {
+        case 'diff':
+        case 'diffPreview': {
           const change = changeValue(params.change);
           const hash = change.group === 'commit' || (change.group === 'staged' && params.hash !== undefined)
             ? commitHash(params.hash) : undefined;
-          return git.diff(root, change, hash, params.untrackedParent === undefined ? undefined : commitHash(params.untrackedParent),
+          return (method === 'diffPreview' ? git.diffPreview : git.diff)(root, change, hash, params.untrackedParent === undefined ? undefined : commitHash(params.untrackedParent),
             params.base === undefined ? undefined : commitHash(params.base));
+        }
+        case 'cleanRepository': {
+          const choice = await vscode.window.showQuickPick([
+            { label: 'Clean repository only', description: 'Keep registered submodule working trees', mode: 'repository' as CleanMode },
+            { label: 'Also clean submodules', description: 'Reset and clean initialized submodules recursively', mode: 'submodules' as CleanMode },
+            { label: 'Also clean and initialize submodules', description: 'Recursively initialize and reset submodules; may download missing commits', mode: 'initialize' as CleanMode },
+          ], { title: 'Clean repository', placeHolder: 'Choose how to handle submodules' });
+          if (!choice || closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
+          const plan = await prepareClean(root, choice.mode);
+          const detail = [root, choice.label,
+            'Reset staged and tracked files to HEAD. Permanently delete all untracked and ignored files and directories, including build output, local configuration, and untracked nested repositories. Files are not moved to Trash.',
+            choice.mode === 'repository'
+              ? 'Submodules registered at HEAD keep their working trees.'
+              : 'Also discard staged and unstaged edits, untracked files, and ignored files in initialized submodules, recursively. Submodules are checked out detached at the commits recorded by their parents.',
+            choice.mode === 'initialize' ? 'Missing submodules will also be initialized recursively. This may access remotes.' : '',
+            'Branches and stashes are kept. This operation cannot be undone by Hunkmunk.',
+          ].filter(Boolean).join('\n\n');
+          if (await vscode.window.showWarningMessage('Fully clean this repository?', { modal: true, detail }, 'Clean Repository') !== 'Clean Repository' ||
+              closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
+          await cleanRepository(root, choice.mode, plan);
+          return;
         }
         case 'discard': {
           if (!Array.isArray(params.changes) || !params.changes.length) throw new Error('Select unstaged changes to discard.');
@@ -595,7 +620,7 @@ export function activate(context: vscode.ExtensionContext) {
     const asset = (name: string) => webview.asWebviewUri(vscode.Uri.joinPath(assets, name));
     webview.html = `<!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
 <link rel="stylesheet" href="${asset('webview.css')}"><title>Hunkmunk</title></head>
 <body data-module-root="${encodeURIComponent(moduleRoot ?? '')}"><div id="root"></div><script nonce="${nonce}" src="${asset('webview.js')}"></script></body></html>`;
   }
@@ -675,6 +700,14 @@ export function activate(context: vscode.ExtensionContext) {
       }
     }),
     vscode.commands.registerCommand('hunkmunk.openRepository', () => openRemembered()),
+    vscode.commands.registerCommand('hunkmunk.hideApplication', async () => {
+      if (vscode.env.remoteName || process.platform !== 'darwin') return;
+      try {
+        await hideApplication();
+      } catch (error) {
+        void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+      }
+    }),
     vscode.commands.registerCommand('hunkmunk.openSeparate', async () => {
       const view = activePanel() ?? openPanel();
       if (view) await moveToWindow(view, [...panels].find(([, panel]) => panel === view)?.[0]);

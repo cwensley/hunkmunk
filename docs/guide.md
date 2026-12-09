@@ -1,0 +1,163 @@
+# Usage guide
+
+[Back to README](../README.md) · [Demo and development](development.md)
+
+## History and comparisons
+
+- Select a commit, then a file in **Changes** to inspect its diff. Scroll down to load older commits. Selecting an old branch reveals its tip; scroll up to load newer history without losing your place. **Back to latest** jumps straight to newest history.
+- **Find commit…** searches across branches by full/partial SHA, author name/email, or subject/body text. Select a result to reveal it; **Search for more matches…** continues beyond the first 50 results.
+- Select a branch or commit, then **⌘-click** (macOS) or **Ctrl-click** (Windows/Linux) another to compare snapshots. The first selection is the base; the second is the target. Select one revision to return to its own changes.
+
+| Tab | Contents |
+| --- | --- |
+| Changes | Changed files with text or image diffs. |
+| Commit | Full message, SHA, author/committer and dates; selectable parents. |
+| File Tree | All files at the revision, including unchanged files; select one to preview its contents. |
+
+Image diffs support PNG, JPEG, GIF, WebP, BMP, ICO, AVIF, and SVG. Use **Side by side** or **Overlay** with adjustable opacity, and switch between fitting the image and its actual size. Each version is limited to 10 MiB; dimensions and file size appear beneath the image. Added and deleted images show the available version.
+
+**Date order** uses commit dates while keeping children above parents. **Topological order** groups parallel development. The workspace remembers your choice.
+
+Local and remote labels appear at their commit. A local branch and upstream sharing a tip use one label; hover over its cloud for the full upstream name. Different tips have separate labels. The sidebar’s standalone **HEAD** node appears only when detached.
+
+## Files, staging, and commits
+
+Folders start expanded in History and Local Changes. Collapse them as needed.
+
+| Action | Shortcut or control |
+| --- | --- |
+| Select all files in the focused list or File Tree, including collapsed folders | ⌘A / Ctrl+A |
+| Copy selected paths | ⌘C / Ctrl+C |
+| Move through visible changed-file rows and preview files | ↑ / ↓; Home / End for first / last row. |
+| Expand a folder / enter it; collapse a folder / go to its parent | → / ← |
+| Extend the changed-file selection | Shift+↑ / Shift+↓ |
+| Toggle individual selections / select a range | ⌘-click / Ctrl-click; Shift-click |
+| Stage or unstage a file | Double-click it, or use its context menu. |
+| Stage, unstage, or discard selected files | Right-click the selection in Local Changes. |
+| Discard the focused unstaged selection | ⌘⇧D / Ctrl+Shift+D; confirmation required. |
+
+Drag the divider between **Unstaged changes** and **Staged changes**, or focus it and use ↑/↓, to resize the independently scrolling lists. Its position is saved per workspace.
+
+Enter a **Commit message**, optionally add a description, and choose **Commit staged changes**.
+
+### Amend
+
+Check **Amend last commit** in Local Changes. The staged list shows the replacement commit’s full diff: the original commit plus new staged edits. Review files, unstage any changes you want left in the working tree, edit the prefilled message, and choose **Amend commit**. Unchecking restores your regular commit draft.
+
+### Discard
+
+**Discard changes…** works on unstaged files, folders, and selections. After confirmation, tracked files return to their staged versions; selected new files are deleted.
+
+For a submodule, discard restores its checkout to the commit staged in the parent and removes unstaged edits and untracked, non-ignored files inside it. Switching its commit detaches HEAD. Staged edits are preserved and may keep it marked modified; if they block the switch, open the submodule to resolve them first.
+
+After switching to a branch without a previously tracked submodule, its leftover checkout may appear as an untracked directory. Discard moves the entire checkout to Trash, **including ignored files and local edits**. Hunkmunk checks that it belongs to the parent and preserves its saved Git metadata.
+
+## Branches and remotes
+
+Use **Repository actions (⋯) → Clean repository…** for a complete working-tree cleanup. Choose the repository alone, also clean initialized submodules recursively, or also initialize missing submodules recursively. Review the confirmation before proceeding.
+
+Cleaning resets staged and tracked files to HEAD and permanently deletes untracked and ignored files and directories, including build output, local configuration, and untracked nested repositories. Submodule cleanup also discards their local edits and checks out the commits recorded by their parents with detached HEADs. Initialization may download missing modules or commits. Branches and stashes are kept. Finish or abort any in-progress Git operation first.
+
+- Click a branch to inspect its tip; double-click a local branch to check it out. Double-click a remote branch to use its local tracking branch or create a same-named tracking branch. If several locals track it, choose one.
+- Use the toolbar to fetch, pull, or push. Pull applies to the checkout and requires a fast-forward. A local branch’s context menu can push or publish it without switching your checkout.
+- Right-click a remote to fetch it; **Remotes → Fetch All Remotes** runs `git fetch --all`. With multiple remotes, this also appears in the **Fetch** dropdown.
+- **Local branches → New branch…** creates a branch at the current commit; double-click it to check out.
+- The checkout appears first, with its full name and **HEAD** label. **Pin branch / Unpin branch** controls other branches near the top; pins are saved per repository in the workspace.
+
+### Sorting and filtering
+
+**Local branches → Sort branches** offers alphabetical, reverse alphabetical, recently used, and latest commit order. The workspace saves the choice. Recent order follows this worktree’s Git checkout history, including terminal switches; remotes inherit their most recently checked-out tracking branch’s rank. Latest commit uses tip commit dates. Folders and remotes follow their highest-ranked branch.
+
+**Filter tree…** searches worktrees, branches, remotes, stashes, and submodule paths. Stashes match messages, hashes, and references such as `stash@{1}`. Matching folders expand; **Esc** clears the filter and restores the layout. **Show more matches** expands broad results.
+
+### Tracking and branch status
+
+**↑3 ↓2** means three commits ahead of the upstream and two behind. Only nonzero counts appear; hover for the compared upstream. Fetch to refresh remote comparisons.
+
+Hover over a local branch in the tree or graph for its merge status. Hunkmunk checks fetched history against the local `<remote>/HEAD` default branch. Without a remote upstream, it uses `origin` or the sole remote. If that default is unknown, checkout/upstream checks still apply. A separate **⚠** marks a missing configured upstream; fetch with pruning to reconcile remote-tracking references.
+
+| Symbol | Meaning |
+| --- | --- |
+| ✓ | Merged into the fetched remote default, or into the checkout and eligible for Git’s safe delete. Confirmation explains if force deletion is still needed. |
+| ↥ | Upstream contains the tip; the checkout does not. Git permits deleting the local branch. |
+| ⑂ | Commits are missing from the upstream, or from the checkout when no upstream is available. Deletion requires force confirmation. |
+| ● / ◆ | Checked out here / in another worktree. Switch away there before deletion. |
+| ? | Merge status pending or unavailable. |
+
+### Rename, delete, and batch actions
+
+**Rename branch…** preserves the upstream and pin. **Delete branch…** asks for confirmation; an unmerged branch’s prompt names the merge target and warns about losing unique commits. **Force Delete Branch** proceeds despite that warning.
+
+**Select merged branches** selects merged locals under the current filter, including collapsed folders, with no upstream or a missing upstream. It skips branches checked out in any worktree, fetched remote defaults, `init.defaultBranch`, `main`, and `master`. ⌘-click / Ctrl-click adjusts the selection.
+
+Right-click selected branches or **Local branches** for batch actions; each shows its eligible count:
+
+| Action | Effect |
+| --- | --- |
+| Fast-forward to upstream | Advances behind branches free in every worktree, using locally recorded upstream tips. Fetch first for current remote history. Also available on one eligible branch without switching checkout. |
+| Push to upstream | Pushes ahead branches to their configured remote branches. |
+| Delete local branches | Lists targets for confirmation and flags force deletions. |
+| Copy selected branch names | Copies one name per line. |
+
+## Reset, merge, and rebase
+
+Right-click a commit, local branch, or remote-tracking branch to target it.
+
+### Reset the checked-out branch
+
+| Mode | Effect |
+| --- | --- |
+| Soft | Moves the branch pointer; keeps index and working files. |
+| Mixed | Also resets the index; keeps working files as local changes. |
+| Hard | Replaces index and tracked working files; may remove obstructing untracked files. Requires separate confirmation. |
+
+Resetting to the current tip can unstage changes with Mixed or discard tracked changes with Hard.
+
+### Merge
+
+**Merge … into …** merges into the checkout: fast-forward when possible, otherwise a merge commit. On conflicts, Local Changes shows both versions. Edit and stage a resolution, or choose a whole-file resolution below. Finish with **Complete merge**, or cancel with **Abort merge**.
+
+### Rebase
+
+**Rebase … onto …** replays the checkout on the target; confirm the branch names before starting. On conflicts, Local Changes opens automatically. Select a conflict to compare versions, then choose a whole-file resolution or **Open file in editor**, save edits, and **Stage edited file as resolved**.
+
+| Conflict action | Merge | Rebase |
+| --- | --- | --- |
+| Keep current | Checked-out branch’s version. | New base, including already replayed commits. |
+| Accept incoming | Version being merged. | Version from the commit being replayed. |
+
+Whole-file choices stage the resolution, including deletions. After resolving all rebase conflicts, choose **Continue rebase**. **Skip commit** drops the current commit; **Abort rebase** restores the original tip. Reopening Hunkmunk resumes the paused worktree operation.
+
+### Auto Stash
+
+Enable **Hunkmunk: Auto Stash** (`hunkmunk.autoStash`, off by default) to carry staged, unstaged, and untracked edits across Hunkmunk branch switches and pulls, restoring staging state afterward. Each submodule has its own working tree and stash. Merges/rebases use Git’s native autostash for tracked edits.
+
+Restoration is attempted even if switching or pulling fails. If restoration conflicts, the error identifies the saved stash and whether the Git action completed. Resolve in Local Changes; inspect saved edits with `git stash show -u -p <stash-hash>`.
+
+## Stashes
+
+- Create with **+** beside **Stashes** or **New stash…** in Local Changes. Enter an optional name and press Enter to save staged, unstaged, and untracked files in this worktree.
+- Entries are newest first, drawn on graph side branches joining their base commits. Click one to inspect Changes, including saved untracked files; Commit and File Tree also work.
+- **Apply** keeps the entry; **Pop** removes it after successful restoration. Both restore staging state; conflicts retain the stash.
+- **Rename stash…** moves it to the top. **Delete stash…** confirms before dropping it. Linked worktrees share the list and apply entries to their own files.
+
+## Worktrees and submodules
+
+**Worktrees** heads the tree. Entries show their folder and branch/detached commit. Double-click, or focus and press Enter, to open a folder in a new VS Code window.
+
+- **Create Worktree…** on the heading: choose an available local branch or create one from the current commit, then accept the sibling folder or enter a new/empty folder path.
+- **Delete Worktree…** on a linked entry: review and confirm its path. Git removes its folder, **including ignored files**, but keeps its branch. Missing folders have their registration removed. Main, current, and locked worktrees are protected; Git checks for uncommitted changes.
+
+**Submodules** appears below Remotes, grouped by path, with folder expansion saved per repository. Double-click an initialized submodule to open a separate Hunkmunk tab. **Open Submodule** on a staged/unstaged submodule opens or focuses that tab. Uninitialized entries are dimmed.
+
+## Window placement and operation output
+
+On macOS, **⌘H** hides VS Code while Hunkmunk has focus in a local workspace.
+
+Drag the tab into a split or floating window; **Hunkmunk: Open Repository** remembers its placement per workspace. Submodules remember their own placement. Reopening restores a collapsed two-group split’s direction and proportions.
+
+To preserve a floating window’s exact bounds, leave it open when quitting VS Code, or keep another tab there while Hunkmunk is closed. Closing the window itself means VS Code chooses the replacement window’s bounds.
+
+Right-click the tab and choose **Use Active Editor Group by Default**, or run that command from the Command Palette, to clear saved placement and use the main window’s active group.
+
+The centered header shows progress while Git is working and stays blank when idle. Errors and warnings appear there; choose **Details** to read full messages or dismiss them. **Operation log** opens live Git output and this VS Code session’s operation history. **Shift+F10** opens a focused item’s context menu; commit and file rows include hash/path copying and inspection actions.

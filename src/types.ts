@@ -63,6 +63,11 @@ export interface Change {
   group: 'commit' | 'staged' | 'unstaged' | 'conflict';
 }
 
+export type ImageVersion = { dataUrl: string; bytes: number } | { notice: string };
+export type DiffPreview = { kind: 'text'; patch: string } | {
+  kind: 'image'; before: ImageVersion | null; after: ImageVersion | null;
+};
+
 export interface RepositoryInfo {
   head: string | null;
   branch: string | null;

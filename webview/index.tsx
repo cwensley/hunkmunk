@@ -1,3 +1,4 @@
+import { HeaderMessages, StatusMessage, StatusMessages } from './statusMessages';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Change, Commit, HistoryOrder, Operation, LayoutChange, RepositoryLayout, StashEntry, Submodule } from '../src/types';
@@ -11,6 +12,7 @@ import { layout, visibleHistory, type GraphRow } from './graph';
 import { graphBranchLabels, GraphRefs } from './graphRefs';
 import { describeBranches } from './branchStatus';
 import { historyLimit, useHistory } from './history';
+import { historyScrollTop } from './historyPages';
 import { preferences, remember, rpc, useQuery, type Methods } from './rpc';
 import { Sidebar, Toolbar } from './sidebar';
 import { useMenu, ActionMenu, type Menus } from './menu';
@@ -143,6 +145,7 @@ function FileGroup({
   }
   return (
     <section className="file-group" tabIndex={0} aria-label={title} onKeyDown={event => {
+      if (selection.navigate(event, onSelect)) return;
       if (listShortcut(event, 'c')) {
         const paths = entries.filter(isSelected).map(item => item.path);
         if (paths.length) { event.preventDefault(); event.stopPropagation(); copy(paths.join('\n')); }
@@ -264,7 +267,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   const graphScroll = useRef<HTMLDivElement>(null);
   const scrollTop = useRef(0);
   const [viewport, setViewport] = useState({ top: 0, height: 450 });
-  const { history, loadMore } = useHistory(root, historyTarget, order, revision);
+  const { history, loadMore, loadNewer } = useHistory(root, historyTarget, order, revision);
   const recent = useQuery('recentHistory', !history && !historyTarget ? { root } : null, 0);
   const preview = !history && !!recent?.value?.length && !historyTarget;
   const status = useQuery('status', { root }, worktreeRevision);
@@ -298,7 +301,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   const file = entries?.find(c => fileKey(c) === (local ? localFile : histFile))
     ?? (local ? entries?.find(c => c.group === 'conflict') : undefined) ?? entries?.[0];
   const patch = useQuery(
-    'diff',
+    'diffPreview',
     file && file.group !== 'conflict'
       ? { root, change: file, hash: local ? (file.group === 'staged' ? amendHead : undefined) : tip, base, untrackedParent }
       : null,
@@ -320,9 +323,15 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   const conflicts = status?.value?.filter((c) => c.group === 'conflict') ?? [];
   const changeCount = new Set(status?.value?.map((c) => c.path)).size;
 
+  const previousHistory = useRef<{ commits: Commit[]; target?: string; order: HistoryOrder }>(undefined);
   useLayoutEffect(() => {
     const pane = graphScroll.current;
     if (!pane || !commits || local) return;
+    const previous = previousHistory.current;
+    previousHistory.current = { commits, target: historyTarget, order };
+    if (!revealOnLoad.current && previous && previous.target === historyTarget && previous.order === order) {
+      scrollTop.current = historyScrollTop(previous.commits, commits, scrollTop.current);
+    }
     if (revealOnLoad.current) {
       const index = commits.findIndex(commit => commit.hash === revealOnLoad.current);
       if (index < 0 && !preview && !historyTarget) {
@@ -339,18 +348,19 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
     const observer = new ResizeObserver(measure);
     observer.observe(pane);
     return () => observer.disconnect();
-  }, [local, commits, preview, historyTarget]);
+  }, [local, commits, preview, historyTarget, order]);
 
   // Keep only the visible graph rows and a small keyboard-navigation buffer in the DOM.
   const first = Math.max(0, Math.floor(viewport.top / 30) - 8);
   const last = Math.min(commits?.length ?? 0, Math.ceil((viewport.top + viewport.height) / 30) + 8);
   const count = commits?.length ?? 0;
   const nearEnd = viewport.top + viewport.height >= (count - 20) * 30;
+  const nearStart = viewport.top <= 10 * 30;
   useEffect(() => {
-    if (!local && nearEnd && history?.page?.hasMore && history.page.commits.length < historyLimit && !history.loadingMore && !history.error) {
-      loadMore();
-    }
-  }, [local, nearEnd, history, loadMore]);
+    if (local || !history?.page || history.page.commits.length >= historyLimit || history.loadingMore || history.error) return;
+    if (nearStart && history.page.offset > 0) loadNewer();
+    else if (nearEnd && history.page.hasMore) loadMore();
+  }, [local, nearStart, nearEnd, history, loadMore, loadNewer]);
 
   async function run<M extends keyof Methods>(label: string, method: M, params: Methods[M][0]) {
     if (locked.current) throw new Error('Another operation is running.');
@@ -542,8 +552,9 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
         }
       }}/>
       <main>
-        <Toolbar {...actions} root={root} refresh={refresh} newStash={local ? newStash : undefined} />
-        {integration?.error && <p role="alert">{integration.error}</p>}
+        <Toolbar {...actions} root={root} refresh={refresh} newStash={local ? newStash : undefined}
+          clean={() => { void run('Cleaning repository…', 'cleanRepository', { root }).catch(() => {}); }} />
+        {integration?.error && <StatusMessage message={integration.error} />}
         {integration?.value && <IntegrationControls state={integration.value} busy={busy} conflicts={status?.value && conflicts.length}
           act={action => {
             const state = integration.value;
@@ -561,12 +572,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
               if (result?.conflicts) { setLocal(true); setLocalFile(''); }
             }).catch(() => {});
           }} />}
-        {failure && (
-          <div role="alert">
-            {failure}
-            <button onClick={() => setFailure('')}>Dismiss</button>
-          </div>
-        )}
+        <StatusMessage message={failure} dismiss={() => setFailure('')} />
         {!local && (
           <>
             <section className="history" style={{ height: height + '%' }}>
@@ -597,6 +603,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
                 </div>
                 <span>Author</span>
                 <span>Date</span>
+                <span className="commit-sha">SHA</span>
               </div>
               <div
                 className="history-scroll"
@@ -654,15 +661,19 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
                             </span>
                           </span>
                           <span className="author">{c.author}</span>
-                          <time title={c.date}>{c.date.slice(0, 10)}</time>
+                          <time dateTime={c.date} title={new Date(c.date).toLocaleString()}>
+                            <span className="commit-date-short">{c.date.slice(0, 10)}</span>
+                            <span className="commit-date-full">{new Date(c.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                          </time>
+                          <span className="commit-sha" title={c.hash}>{c.hash.slice(0, 8)}</span>
                         </button>
                       );
                     })}
                   </div>
                 )}
-                {history?.error && <p role="alert">{history.error}</p>}
-                {history?.loadingMore && <p className="empty" role="status">Loading older commits…</p>}
-                {history?.page?.hasMore && history.page.commits.length === historyLimit && (
+                {history?.error && <StatusMessage message={history.error} />}
+                {history?.loadingMore && <p className="empty" role="status">Loading {history.loadingMore} commits…</p>}
+                {history?.page && (history.page.hasMore || history.page.offset > 0) && history.page.commits.length === historyLimit && (
                   <p className="empty">Showing {count.toLocaleString()} commits.</p>
                 )}
               </div>
@@ -695,7 +706,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
           ) : <>
           <div className="files" style={{ width: width + '%' }}>
             {filesError ? (
-              <p role="alert">{filesError}</p>
+              <StatusMessage message={filesError} />
             ) : !entries ? (
               <p className="empty">{local || selected ? 'Loading files…' : 'Select a commit.'}</p>
             ) : local ? (
@@ -723,7 +734,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
             }} open={() => { void rpc('openConflictFile', { root, path: file.path }).catch(error => setFailure(error.message)); }} /> : <Diff
             key={[root, base, local ? 'local' : tip, file && fileKey(file)].join('|')}
             change={file}
-            patch={patch?.value}
+            preview={patch?.value}
             error={patch?.error}
           />}
           </>}
@@ -751,7 +762,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   );
 }
 
-function HeaderStatus({ root, loading, error, paused }: { root?: string; loading: boolean; error?: string; paused?: string }) {
+function HeaderStatus({ root, loading, paused }: { root?: string; loading: boolean; paused?: string }) {
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const listener = ({ data }: MessageEvent) => {
@@ -762,10 +773,14 @@ function HeaderStatus({ root, loading, error, paused }: { root?: string; loading
   }, [root]);
   const activity = useQuery('operationStatus', root ? { root } : null, revision);
   const working = !!activity?.value || loading;
-  const status = activity?.value || (error || activity?.error ? 'Repository unavailable' : loading ? 'Loading repository…' : paused || (root ? 'Ready' : 'No repository'));
-  return <div className="header-status" role="status">
-    {working && <span className="operation-spinner" aria-hidden="true" />}
-    <span title={status}>{status}</span>
+  const status = activity?.value || (loading ? 'Loading repository…' : paused || '');
+  return <div className="header-status">
+    <StatusMessage message={activity?.error} />
+    {status && <div className={'header-progress' + (paused && !working ? ' warning' : '')} role="status">
+      {working && <span className="operation-spinner" aria-hidden="true" />}
+      <span title={status}>{status}</span>
+    </div>}
+    <HeaderMessages />
   </div>;
 }
 
@@ -825,7 +840,7 @@ function App() {
             </select>
           ) : root && <span title={root}>{basename(root)}</span>}
         </div>
-        <HeaderStatus paused={integration?.value && (integration.value.kind === 'merge' ? 'Merge paused' : 'Rebase paused') || undefined} root={root} loading={!repos || (!!root && !savedLayout)} error={repos?.error || savedLayout?.error} />
+        <HeaderStatus paused={integration?.value && (integration.value.kind === 'merge' ? 'Merge paused' : 'Rebase paused') || undefined} root={root} loading={!repos || (!!root && !savedLayout)} />
         <div className="header-actions">
           <button className="bulk" onClick={() => void rpc('openOperationLog', {}).catch(error => setSelectionError(error.message))}>Operation log</button>
           <button className="refresh" onClick={refresh}>
@@ -833,9 +848,9 @@ function App() {
           </button>
         </div>
       </header>
-      {selectionError && <p role="alert">{selectionError}</p>}
+      <StatusMessage message={selectionError} dismiss={() => setSelectionError('')} />
       {repos?.error || savedLayout?.error ? (
-        <p role="alert">{repos?.error || savedLayout?.error}</p>
+        <StatusMessage message={repos?.error || savedLayout?.error} />
       ) : root && savedLayout?.value ? (
         <Repo integration={integration} worktreeRevision={worktreeRevision} repositoryLayout={savedLayout.value} key={root} root={root} revision={revision} refresh={refresh}
           order={chosenOrder ?? repos?.value?.historyOrder ?? 'date'} setOrder={order => {
@@ -850,4 +865,4 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(<StatusMessages><App /></StatusMessages>);

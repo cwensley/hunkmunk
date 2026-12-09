@@ -39,15 +39,15 @@ export function useFileSelection(entries: Change[], discard: ((files: Change[]) 
   const pathsIn = (node: string) => folders.get(node) ?? [node];
   const isSelected = (node: string) => nodes && pathsIn(node).every(path => nodes.has(path));
   const filesIn = (selection: Set<string>) => entries.filter(file => selection.has(file.path));
-  function select(event: MouseEvent<HTMLElement>, node: string) {
-    event.currentTarget.focus({ preventScroll: true });
+  function select(event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>, node: string, row = event.currentTarget) {
+    row.focus({ preventScroll: true });
     const additive = event.metaKey || event.ctrlKey;
     if (event.shiftKey || additive) event.preventDefault();
     const next = new Set(additive ? nodes : []);
     if (event.shiftKey && anchor.current) {
-      const order = visibleNodes(event.currentTarget);
+      const order = visibleNodes(row);
       const from = order.findIndex(row => row.dataset.changeNode === anchor.current);
-      const to = order.indexOf(event.currentTarget);
+      const to = order.indexOf(row);
       if (from >= 0 && to >= 0) {
         for (const row of order.slice(Math.min(from, to), Math.max(from, to) + 1)) {
           const item = row.dataset.changeNode!;
@@ -79,6 +79,43 @@ export function useFileSelection(entries: Change[], discard: ((files: Change[]) 
     }
     return filesIn(selection);
   }
+  function navigate(event: KeyboardEvent<HTMLElement>, preview: (file: Change) => void) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return false;
+    const row = (event.target as HTMLElement).closest<HTMLElement>('[data-change-node]');
+    if (!row) return false;
+    const order = visibleNodes(row);
+    const index = order.indexOf(row);
+    let target: HTMLElement | undefined;
+    const folder = row.matches('summary') ? row.parentElement as HTMLDetailsElement : undefined;
+    switch (event.key) {
+      case 'ArrowDown': target = order[Math.min(index + 1, order.length - 1)]; break;
+      case 'ArrowUp': target = order[Math.max(index - 1, 0)]; break;
+      case 'Home': target = order[0]; break;
+      case 'End': target = order[order.length - 1]; break;
+      case 'ArrowRight':
+        if (folder && !folder.open) folder.open = true;
+        else if (folder) target = order[index + 1];
+        break;
+      case 'ArrowLeft':
+        if (folder?.open) folder.open = false;
+        else target = (folder ? folder.parentElement : row.parentElement)?.closest('details')
+          ?.querySelector<HTMLElement>(':scope > summary') ?? undefined;
+        break;
+      default: return false;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (target) {
+      // Keep the original range anchor when extending a selection from the clicked row.
+      anchor.current ??= row.dataset.changeNode;
+      const node = target.dataset.changeNode!;
+      select(event, node, target);
+      target.scrollIntoView({ block: 'nearest' });
+      const file = entries.find(entry => entry.path === node);
+      if (file) preview(file);
+    }
+    return true;
+  }
   function shortcut(event: KeyboardEvent<HTMLElement>) {
     if (listShortcut(event, 'a')) {
       event.preventDefault();
@@ -95,5 +132,5 @@ export function useFileSelection(entries: Change[], discard: ((files: Change[]) 
     const files = filesIn(nodes ?? new Set(node ? pathsIn(node) : []));
     if (files.length) discard(files);
   }
-  return { isSelected, select, selectAll, contextFiles, shortcut };
+  return { isSelected, select, selectAll, contextFiles, shortcut, navigate };
 }

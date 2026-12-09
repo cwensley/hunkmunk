@@ -3,7 +3,7 @@
   "displayName": "Hunkmunk",
   "description": "Browse Git history, inspect diffs and stage local changes in one editor.",
   "publisher": "hunkmunk-local",
-  "version": "0.1.0",
+  "version": "0.1.4",
   "private": true,
   "engines": {
     "vscode": "^1.95.0",
@@ -14,11 +14,14 @@
     "Visualization"
   ],
   "main": "./dist/extension.js",
+  "icon": "docs/assets/hunkmunk.png",
   "files": [
     "dist/extension.js",
     "dist/webview.js",
     "dist/webview.css",
-    "docs/assets/hunkmunk.svg"
+    "docs/assets/hunkmunk.png",
+    "docs/guide.md",
+    "docs/development.md"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -29,6 +32,13 @@
     }
   },
   "contributes": {
+    "keybindings": [
+      {
+        "key": "cmd+h",
+        "command": "hunkmunk.hideApplication",
+        "when": "isMac && !remoteName && activeWebviewPanelId == 'hunkmunk.repository'"
+      }
+    ],
     "configuration": {
       "title": "Hunkmunk",
       "properties": {
@@ -74,7 +84,7 @@
   },
   "scripts": {
     "build": "npm run typecheck && node scripts/build.mjs",
-    "package:vsix": "npm exec --yes --package=@vscode/vsce@4.1.1 -- vsce package --no-dependencies --no-rewrite-relative-links --allow-missing-repository --skip-license",
+    "package:vsix": "npm exec --yes --package=@vscode/vsce@4.1.1 -- vsce package --readme-path EXTENSION.md --no-dependencies --no-rewrite-relative-links --allow-missing-repository --skip-license",
     "watch": "node scripts/build.mjs --watch",
     "typecheck": "tsc --noEmit",
     "demo": "node scripts/demo.mjs",

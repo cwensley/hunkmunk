@@ -5,7 +5,7 @@ import { constants } from 'node:fs';
 import { lstat, open, readlink, realpath } from 'node:fs/promises';
 import * as path from 'node:path';
 import { logGitCommand } from './operationLog';
-import type { Change, Commit, HistoryOrder, HistoryPage } from './types';
+import type { Change, Commit, DiffPreview, ImageVersion, HistoryOrder, HistoryPage } from './types';
 
 const diffLimit = 512 * 1024;
 const diffTooLarge = 'Diff exceeds the preview limit (512 KiB).';
@@ -256,6 +256,81 @@ export async function diff(root: string, change: Change, hash?: string, untracke
   const base = change.group === 'staged' && hash ? [await amendBase(root, hash)] : [];
   return git(root, ['diff', ...diffOptions, ...(change.group === 'staged' ? ['--cached', ...base] : []),
     '--', ...names], diffLimit);
+}
+
+const imageTypes: Record<string, string> = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
+  '.webp': 'image/webp', '.bmp': 'image/bmp', '.ico': 'image/x-icon',
+  '.avif': 'image/avif', '.svg': 'image/svg+xml',
+};
+const imageLimit = 10 * 1024 * 1024;
+const imageTooLarge = { notice: 'Image exceeds the 10 MiB preview limit.' };
+
+async function imageBlob(root: string, name: string, revision: string | undefined): Promise<Buffer | ImageVersion | null> {
+  const listing = revision === undefined
+    ? await git(root, ['ls-files', '--stage', '-z', '--', name])
+    : await git(root, ['ls-tree', '-z', revision, '--', name]);
+  const record = listing.split('\0').find(row => row.slice(row.indexOf('\t') + 1) === name);
+  if (!record) return null;
+  const [mode, second, third] = record.slice(0, record.indexOf('\t')).split(' ');
+  if (!/^100[0-7]{3}$/.test(mode)) return { notice: 'Preview is only available for regular image files.' };
+  const oid = revision === undefined ? second : third;
+  if (Number(await git(root, ['cat-file', '-s', oid])) > imageLimit) return imageTooLarge;
+  return new Promise((resolve, reject) => {
+    const child = execFile('git', ['cat-file', 'blob', oid], {
+      cwd: root, env: gitEnvironment(root), encoding: 'buffer', maxBuffer: imageLimit, timeout: 30_000, windowsHide: true,
+    }, (error, stdout) => error ? reject(error) : resolve(stdout));
+    logGitCommand(['cat-file', 'blob', oid], child);
+  });
+}
+
+async function workingImage(root: string, name: string): Promise<Buffer | ImageVersion> {
+  const file = path.resolve(root, name);
+  const parent = path.relative(await realpath(root), await realpath(path.dirname(file)));
+  if (parent.split(path.sep)[0] === '..' || path.isAbsolute(parent)) throw new Error('File is outside the repository.');
+  const stat = await lstat(file);
+  if (!stat.isFile()) return { notice: 'Preview is only available for regular image files.' };
+  if (stat.size > imageLimit) return imageTooLarge;
+  const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    if (!(await handle.stat()).isFile()) return { notice: 'Preview is only available for regular image files.' };
+    const data = Buffer.alloc(imageLimit + 1);
+    const { bytesRead } = await handle.read(data, 0, data.length, 0);
+    return bytesRead > imageLimit ? imageTooLarge : data.subarray(0, bytesRead);
+  } finally { await handle.close(); }
+}
+
+export async function diffPreview(root: string, change: Change, hash?: string, untrackedParent?: string, baseHash?: string): Promise<DiffPreview> {
+  changePaths(change);
+  const oldName = change.oldPath ?? change.path;
+  if (change.group === 'conflict' || change.untrackedDirectory ||
+      (!imageTypes[path.extname(change.path).toLowerCase()] && !imageTypes[path.extname(oldName).toLowerCase()])) {
+    return { kind: 'text', patch: await diff(root, change, hash, untrackedParent, baseHash) };
+  }
+  let before: string | undefined;
+  let after: string | undefined;
+  if (change.group === 'commit') {
+    if (!hash) throw new Error('Select a commit.');
+    before = baseHash ?? await firstParent(root, hash);
+    after = hash;
+    if (!baseHash && untrackedParent && await git(root, ['ls-tree', '-z', untrackedParent, '--', change.path])) after = untrackedParent;
+  } else if (change.group === 'staged') {
+    before = hash ? await amendBase(root, hash) : (await git(root, ['rev-parse', '--verify', '--quiet', 'HEAD']).catch(() => '')).trim() || undefined;
+  }
+  async function version(name: string, source: Promise<Buffer | ImageVersion | null>): Promise<ImageVersion | null> {
+    const data = await source;
+    if (!Buffer.isBuffer(data)) return data;
+    const mime = imageTypes[path.extname(name).toLowerCase()];
+    return mime ? { dataUrl: `data:${mime};base64,${data.toString('base64')}`, bytes: data.length }
+      : { notice: 'This version is not a supported image format.' };
+  }
+  const [left, right] = await Promise.all([
+    change.status === 'A' || change.status === '??' || (change.group !== 'unstaged' && !before)
+      ? null : version(oldName, imageBlob(root, oldName, before)),
+    change.status === 'D' ? null : version(change.path, change.group === 'unstaged'
+      ? workingImage(root, change.path) : imageBlob(root, change.path, after)),
+  ]);
+  return { kind: 'image', before: left, after: right };
 }
 
 async function updateIndex(root: string, action: 'stage' | 'unstage', change?: Change | Change[], amendHead?: string): Promise<void> {
