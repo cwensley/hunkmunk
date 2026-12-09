@@ -378,6 +378,9 @@ time {
   margin-inline-start: 12px;
   border-inline-start: 1px solid var(--vscode-tree-indentGuidesStroke, var(--edge));
 }
+.file-group .file-children {
+  border-inline-start: 0;
+}
 .file-row {
   display: flex;
   align-items: stretch;
