@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { BatchBranchAction, CommitDetails, SelectedBranch, SnapshotEntry, SnapshotPreview, StashAction, StashEntry } from '../src/types';
-import type { Change, Commit, HistoryOrder, HistoryPage, LocalBranchStatus, Operation, RepositoryInfo, SidebarChange, SidebarLayout, Submodule, Worktree } from '../src/types';
+import type { Change, Commit, HistoryOrder, HistoryPage, LocalBranchStatus, Operation, RepositoryInfo, LayoutChange, RepositoryLayout, Submodule, Worktree } from '../src/types';
 
 type Root = { root: string };
 type Methods = {
@@ -29,8 +29,8 @@ type Methods = {
   branchActivity: [Root & { order: 'recent' | 'commit' }, Record<string, number>];
   lastCommitMessage: [Root, { head: string; message: string }];
   amendStaged: [Root & { head: string }, Change[]];
-  sidebarLayout: [Root, SidebarLayout];
-  saveSidebar: [Root & SidebarChange, void];
+  repositoryLayout: [Root, RepositoryLayout];
+  saveLayout: [Root & LayoutChange, void];
   operate: [Root & { op: Operation }, void];
   selectedBranchAction: [Root & { action: BatchBranchAction; branches: SelectedBranch[] }, { pins?: string[]; error?: string } | null];
   createLocalBranch: [Root & { tip: string }, void];

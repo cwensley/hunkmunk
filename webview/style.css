@@ -288,6 +288,14 @@ time {
 .files {
   min-width: 0;
 }
+.change-panes {
+  height: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.change-panes > :not(.split) {
+  overflow: auto;
+}
 .split {
   flex-shrink: 0;
   touch-action: none;

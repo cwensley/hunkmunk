@@ -114,11 +114,12 @@ export const branchOrders = {
 };
 export type BranchOrder = keyof typeof branchOrders;
 
-export interface SidebarLayout {
+export interface RepositoryLayout {
+  unstagedHeight: number; // Percentage of the Local Changes file-list height.
   branchOrder: BranchOrder;
   expanded: string[];
   pinnedBranches: string[];
   width: number; // Percentage of the editor width in the side-by-side layout.
 }
 
-export type SidebarChange = Pick<SidebarLayout, 'expanded'> | Pick<SidebarLayout, 'pinnedBranches'> | Pick<SidebarLayout, 'width'> | Pick<SidebarLayout, 'branchOrder'>;
+export type LayoutChange = { [K in keyof RepositoryLayout]: Pick<RepositoryLayout, K> }[keyof RepositoryLayout];

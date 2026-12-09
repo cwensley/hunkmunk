@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Change, Commit, HistoryOrder, Operation, SidebarChange, SidebarLayout, StashEntry, Submodule } from '../src/types';
+import type { Change, Commit, HistoryOrder, Operation, LayoutChange, RepositoryLayout, StashEntry, Submodule } from '../src/types';
 import { CommitMetadata, InspectorTabs, SnapshotBrowser, tabId, type InspectorTab } from './commitInspector';
 import { Diff } from './diff';
 import { PathTree } from './pathTree';
@@ -43,23 +43,26 @@ const fileKey = (file: Change) => file.group + ':' + file.path;
 function Split({
   vertical,
   sidebar = false,
+  label,
+  max = sidebar ? 50 : 80,
   value,
   set,
 }: {
   vertical?: boolean;
   sidebar?: boolean;
+  label: string;
+  max?: number;
   value: number;
   set: (value: number) => void;
 }) {
   const min = sidebar ? 12 : 16;
-  const max = sidebar ? 50 : 80;
   const clamp = (n: number) => Math.round(Math.min(max, Math.max(min, n)));
   return (
     <div
       className={'split ' + (vertical ? 'vertical' : 'horizontal') + (sidebar ? ' sidebar-divider' : '')}
       role="separator"
       tabIndex={0}
-      aria-label={sidebar ? 'Branch tree width' : vertical ? 'File list width' : 'Commit graph height'}
+      aria-label={label}
       aria-orientation={vertical ? 'vertical' : 'horizontal'}
       aria-valuemin={min}
       aria-valuemax={max}
@@ -195,13 +198,14 @@ function FileGroup({
   );
 }
 
-function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order, setOrder }: {
-  worktreeRevision: number; sidebarLayout: SidebarLayout; root: string; revision: number; refresh: () => void;
+function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, order, setOrder }: {
+  worktreeRevision: number; repositoryLayout: RepositoryLayout; root: string; revision: number; refresh: () => void;
   order: HistoryOrder; setOrder: (order: HistoryOrder) => void;
 }) {
-  const [sidebarWidth, setSidebarWidth] = useState(sidebarLayout.width);
-  function saveSidebar(change: SidebarChange) {
-    void rpc('saveSidebar', { root, ...change }).catch(error => setFailure(error.message));
+  const [sidebarWidth, setSidebarWidth] = useState(repositoryLayout.width);
+  const [unstagedHeight, setUnstagedHeight] = useState(repositoryLayout.unstagedHeight);
+  function saveLayout(change: LayoutChange) {
+    void rpc('saveLayout', { root, ...change }).catch(error => setFailure(error.message));
   }
   const [local, setLocalView] = useState(false);
   const stashes = useQuery('stashes', { root }, revision);
@@ -420,7 +424,7 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
       setHistoryTarget(tip);
     }
   }
-  const fileDivider = <Split vertical value={width} set={n => {
+  const fileDivider = <Split label="File list width" vertical value={width} set={n => {
     setWidth(n);
     remember({ width: n });
   }} />;
@@ -448,8 +452,8 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
         root={root}
         revision={revision}
         error={info?.error}
-        initialLayout={sidebarLayout}
-        saveLayout={saveSidebar}
+        initialLayout={repositoryLayout}
+        saveLayout={saveLayout}
         editBranch={(action, branch, tip) => run(action === 'rename' ? 'Renaming branch…' : 'Deleting branch…',
           () => rpc('editLocalBranch', { root, action, branch, tip }))}
         applySelection={async (action, branches) => {
@@ -464,10 +468,10 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
         setLocal={setLocal}
         changeCount={changeCount}
       />
-      <Split vertical sidebar value={sidebarWidth} set={width => {
+      <Split label="Branch tree width" vertical sidebar value={sidebarWidth} set={width => {
         if (width !== sidebarWidth) {
           setSidebarWidth(width);
-          saveSidebar({ width });
+          saveLayout({ width });
         }
       }}/>
       <main>
@@ -581,6 +585,7 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
               </div>
             </section>
             <Split
+              label="Commit graph height"
               value={height}
               set={(n) => {
                 setHeight(n);
@@ -607,19 +612,19 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
             ) : !entries ? (
               <p className="empty">{local || selected ? 'Loading files…' : 'Select a commit.'}</p>
             ) : local ? (
-              <>
-                {conflicts.length > 0 && group('Conflicts', conflicts)}
-                {group(
-                  'Unstaged changes',
-                  entries.filter((c) => c.group === 'unstaged'),
-                  'stage',
-                )}
-                {group(
-                  'Staged changes',
-                  entries.filter((c) => c.group === 'staged'),
-                  'unstage',
-                )}
-              </>
+              <div className="change-panes" style={{ gridTemplateRows: `minmax(0, ${unstagedHeight}fr) auto minmax(0, ${100 - unstagedHeight}fr)` }}>
+                <div>
+                  {conflicts.length > 0 && group('Conflicts', conflicts)}
+                  {group('Unstaged changes', entries.filter(c => c.group === 'unstaged'), 'stage')}
+                </div>
+                <Split label="Unstaged changes height" value={unstagedHeight} max={84} set={height => {
+                  if (height !== unstagedHeight) {
+                    setUnstagedHeight(height);
+                    saveLayout({ unstagedHeight: height });
+                  }
+                }} />
+                {group('Staged changes', entries.filter(c => c.group === 'staged'), 'unstage')}
+              </div>
             ) : (
               group('Changed files', entries)
             )}
@@ -681,7 +686,7 @@ function App() {
     window.addEventListener('message', listener);
     return () => window.removeEventListener('message', listener);
   }, [root]);
-  const sidebar = useQuery('sidebarLayout', root ? { root } : null, 0);
+  const savedLayout = useQuery('repositoryLayout', root ? { root } : null, 0);
   return (
     <>
       <header>
@@ -711,10 +716,10 @@ function App() {
         </button>
       </header>
       {selectionError && <p role="alert">{selectionError}</p>}
-      {repos?.error || sidebar?.error ? (
-        <p role="alert">{repos?.error || sidebar?.error}</p>
-      ) : root && sidebar?.value ? (
-        <Repo worktreeRevision={worktreeRevision} sidebarLayout={sidebar.value} key={root} root={root} revision={revision} refresh={refresh}
+      {repos?.error || savedLayout?.error ? (
+        <p role="alert">{repos?.error || savedLayout?.error}</p>
+      ) : root && savedLayout?.value ? (
+        <Repo worktreeRevision={worktreeRevision} repositoryLayout={savedLayout.value} key={root} root={root} revision={revision} refresh={refresh}
           order={chosenOrder ?? repos?.value?.historyOrder ?? 'date'} setOrder={order => {
             chooseOrder(order);
             void rpc('setHistoryOrder', { root, order }).catch(error => setSelectionError(error.message));

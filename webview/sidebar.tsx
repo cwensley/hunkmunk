@@ -1,5 +1,5 @@
 import React, { startTransition, useMemo, useState } from 'react';
-import { branchOrders, type BatchBranchAction, type BranchOrder, type Operation, type RepositoryInfo, type SelectedBranch, type SidebarChange, type SidebarLayout, type StashAction, type StashEntry, type Submodule } from '../src/types';
+import { branchOrders, type BatchBranchAction, type BranchOrder, type Operation, type RepositoryInfo, type SelectedBranch, type LayoutChange, type RepositoryLayout, type StashAction, type StashEntry, type Submodule } from '../src/types';
 import { buildBranchTree, type BranchNode } from './branchTree';
 import { filterPageSize, filterSidebar, indexStashes, indexSubmodules, indexWorktrees, stashTreeLabel } from './sidebarFilter';
 import { BranchStateIcon, MissingUpstream, TrackingCounts, type BranchStatus } from './branchStatus';
@@ -156,8 +156,8 @@ export function Sidebar({
   branchStates: Map<string, BranchStatus>;
   revision: number;
   error?: string;
-  initialLayout: SidebarLayout;
-  saveLayout: (change: SidebarChange) => void;
+  initialLayout: RepositoryLayout;
+  saveLayout: (change: LayoutChange) => void;
   editBranch: (action: 'rename' | 'delete', branch: string, tip: string) => Promise<string[] | null>;
   applySelection: (action: BatchBranchAction, branches: SelectedBranch[]) => Promise<string[] | undefined>;
   history: (hash: string) => void;

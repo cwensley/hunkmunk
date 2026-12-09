@@ -12,7 +12,7 @@ import { columns, PanelPlacement, type Layout } from './panelPlacement';
 import { isInside, moduleParent, openableSubmodule, submodules } from './submodules';
 import { availableWorktreeBranches, createWorktree, deleteWorktree, openableWorktree, worktreeFolderError, worktreeForDeletion, worktrees } from './worktrees';
 import { branchActivity, branchDeletionStatus, createLocalBranch, editLocalBranch, localBranchStatus, operate, repositoryInfo, type BranchEdit } from './operations';
-import { branchOrders, unmergedDeleteTarget, type BranchOrder, type Change, type Operation, type SidebarLayout } from './types';
+import { branchOrders, unmergedDeleteTarget, type BranchOrder, type Change, type Operation, type RepositoryLayout } from './types';
 
 function historyOrder(value: unknown) {
   if (value === undefined || value === 'date') return 'date';
@@ -282,13 +282,17 @@ export function activate(context: vscode.ExtensionContext) {
         }
         case 'selectRepository': return context.workspaceState.update('selectedRepository', root);
         case 'setHistoryOrder': return context.workspaceState.update('historyOrder', historyOrder(params.order));
-        case 'sidebarLayout': return {
+        case 'repositoryLayout': return {
+          unstagedHeight: context.workspaceState.get<number>('unstagedHeight', 50),
           branchOrder: context.workspaceState.get<BranchOrder>('branchOrder', 'alphabetical'),
           expanded: context.workspaceState.get<string[]>('tree:' + root, ['locals', 'remotes', 'submodules']),
           pinnedBranches: context.workspaceState.get<string[]>('pinnedBranches:' + root, []),
           width: context.workspaceState.get<number>('sidebarWidth', 18),
-        } satisfies SidebarLayout;
-        case 'saveSidebar': {
+        } satisfies RepositoryLayout;
+        case 'saveLayout': {
+          if (typeof params.unstagedHeight === 'number' && Number.isInteger(params.unstagedHeight) && params.unstagedHeight >= 16 && params.unstagedHeight <= 84) {
+            return context.workspaceState.update('unstagedHeight', params.unstagedHeight);
+          }
           if (typeof params.branchOrder === 'string' && Object.hasOwn(branchOrders, params.branchOrder)) {
             return context.workspaceState.update('branchOrder', params.branchOrder);
           }
@@ -301,7 +305,7 @@ export function activate(context: vscode.ExtensionContext) {
           if (typeof params.width === 'number' && Number.isInteger(params.width) && params.width >= 12 && params.width <= 50) {
             return context.workspaceState.update('sidebarWidth', params.width);
           }
-          throw new Error('Invalid sidebar preference.');
+          throw new Error('Invalid layout preference.');
         }
         case 'commitDetails': return commitDetails(root, commitHash(params.hash));
         case 'snapshotEntries': {

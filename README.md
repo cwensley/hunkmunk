@@ -14,6 +14,8 @@ Install Git 2.28 or later and Node.js 20.19 or later. Open this project folder i
 4. Open **Local Changes**. Select `guide.md` under **Staged** to see the GPS edit, then select it under **Unstaged** to see the weather edit. Double-click the unstaged entry to stage the file and inspect its staged diff. Double-clicking a staged entry unstages the file.
 5. Stage the deleted file and the untracked file, or use **Stage all**. Enter `Finish the field notes` in **Commit message**, optionally add a description, and choose **Commit staged changes**. Look for the new commit on `main` in History.
 
+Drag the horizontal divider between **Unstaged changes** and **Staged changes** to resize the lists, or focus it and use the up and down arrow keys. Each list scrolls independently. Hunkmunk restores the divider position when you reopen it in the same workspace.
+
 To amend the current commit, open **Local Changes** and check **Amend last commit**. **Staged changes** shows the full diff the replacement commit would introduce, including changes from the original commit and any additional staged edits. Select a file to review its diff, or unstage it to leave its changes in the working tree. Edit the prefilled message as needed, then choose **Amend commit**. Unchecking the option returns you to your regular commit draft.
 
 In **Unstaged changes**, right-click a file or folder and choose **Discard changes…**. Use **Cmd-click** (Ctrl-click on Windows/Linux) to select several items, or **Shift-click** for a range. With the selection focused, press **Cmd+Shift+D** (Ctrl+Shift+D on Windows/Linux) to discard it. Both actions ask for confirmation. Tracked files return to their staged versions and selected new files are deleted.
