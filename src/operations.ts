@@ -1,6 +1,7 @@
 import { branchNameError, git, withRepositoryWrite } from './git';
 import { withAutoStash } from './autoStash';
-import { modifiedSubmodules, updateCheckoutSubmodules, withPreservedSubmoduleIndex } from './submodules';
+import { modifiedSubmodules, openableSubmodule, updateCheckoutSubmodules, withPreservedSubmoduleIndex } from './submodules';
+import { pendingSubmodulePushes } from './submodulePush';
 import type { LocalBranchStatus, Operation, RepositoryInfo, SelectedBranch } from './types';
 
 interface Tracking {
@@ -125,7 +126,7 @@ export async function localBranchStatus(root: string, head: string | null, ref =
   return result;
 }
 
-export function syncSelectedBranch(root: string, action: 'fastForward' | 'push', branch: SelectedBranch): Promise<void> {
+export function syncSelectedBranch(root: string, action: 'fastForward' | 'push', branch: SelectedBranch, confirmSubmodulePush?: ConfirmSubmodulePush): Promise<void | null> {
   return withRepositoryWrite(root, async () => {
     const ref = 'refs/heads/' + branch.name;
     const state = (await readBranchTracking(root, ref)).find(row => row.ref === ref);
@@ -136,15 +137,67 @@ export function syncSelectedBranch(root: string, action: 'fastForward' | 'push',
       // Git checks ancestry and protects branches checked out in any worktree.
       await git(root, ['fetch', '--no-write-fetch-head', '--no-tags', '--no-recurse-submodules', '--refmap=', '--', '.', state.upstream + ':' + ref]);
     } else {
-      await pushRef(root, state.remote, branch.tip, state.remoteRef, false);
+      if (await pushRef(root, state.remote, branch.tip, state.remoteRef, false, undefined, confirmSubmodulePush) === null) return null;
     }
   });
 }
 
-function pushRef(root: string, remote: string, source: string, destination: string, publish: boolean, lease?: string) {
-  return git(root, ['-c', `remote.${remote}.mirror=false`, 'push', '--no-follow-tags',
-    ...(lease ? [`--force-with-lease=${destination}:${lease}`] : []),
-    ...(publish ? ['--set-upstream'] : []), '--', remote, `${source}:${destination}`], undefined, 120_000);
+export type ConfirmSubmodulePush = (details: { paths: string[]; remote: string; destination: string }) => Promise<'push' | 'skip' | undefined>;
+class SubmodulePushError extends Error {}
+
+async function pushRef(root: string, remote: string, source: string, destination: string, publish: boolean, lease?: string,
+  confirmSubmodulePush?: ConfirmSubmodulePush) {
+  const push = (recurse: 'check' | 'no', dryRun = false) =>
+    git(root, ['-c', `remote.${remote}.mirror=false`, 'push', '--no-follow-tags', '--recurse-submodules=' + recurse,
+      ...(dryRun ? ['--dry-run'] : []),
+      ...(lease ? [`--force-with-lease=${destination}:${lease}`] : []),
+      ...(publish ? ['--set-upstream'] : []), '--', remote, `${source}:${destination}`], undefined, 120_000);
+  let recurse: 'check' | 'no' = 'check';
+  let missingPaths: string[] = [];
+  const tip = (await git(root, ['rev-parse', '--verify', source + '^{commit}'])).trim();
+  try {
+    // Check the direct submodules referenced by outgoing history without
+    // publishing anything. The tree walk below also checks nested gitlinks.
+    await push('check', true);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const missing = /The following submodule paths contain changes that can\r?\nnot be found on any remote:\r?\n([\s\S]*?)\r?\n\r?\nPlease try/.exec(message);
+    if (!missing || !confirmSubmodulePush) throw error;
+    missingPaths = missing[1].split(/\r?\n/).map(line => line.replace(/^  /, '')).filter(Boolean);
+  }
+  const modules = await pendingSubmodulePushes(root, tip);
+  for (const name of missingPaths) {
+    if (!modules.some(module => module.path === name)) {
+      modules.push({ path: name, root: await openableSubmodule(root, name) });
+    }
+  }
+  if (modules.length) {
+    if (!confirmSubmodulePush) throw new SubmodulePushError('Submodule commits must be pushed before pushing this branch.');
+    const choice = await confirmSubmodulePush({ paths: modules.map(module => module.path), remote, destination });
+    if (choice === undefined) return null;
+    if ((await git(root, ['rev-parse', '--verify', source + '^{commit}'])).trim() !== tip) {
+      throw new Error('The branch changed. Review it before pushing.');
+    }
+    if (choice === 'push') {
+      // Push each submodule through its own branch/upstream. Git's on-demand
+      // mode reuses the parent refspec, which fails when branch names differ.
+      for (const module of modules) {
+        try {
+          const child = await readRefs(module.root);
+          const branches = (await git(module.root, ['for-each-ref', '--format=%(refname:strip=2)',
+            '--contains=' + (module.commit ?? child.info.head ?? 'HEAD'), 'refs/heads/'])).trimEnd().split('\n').filter(Boolean);
+          const branch = child.info.branch && branches.includes(child.info.branch) ? child.info.branch : branches.length === 1 ? branches[0] : undefined;
+          if (!branch) throw new Error('Check out a local branch containing the required submodule commit before pushing.');
+          const childRemote = child.upstreams.has(branch) ? undefined : child.info.remotes.length === 1 ? child.info.remotes[0] : undefined;
+          await operate(module.root, { kind: 'push', branch, remote: childRemote }, false, undefined, async () => 'push');
+        } catch (error) {
+          throw new SubmodulePushError(`Submodule “${module.path}” could not be pushed. The parent branch was not pushed.\n${error}`);
+        }
+      }
+      if ((await git(root, ['rev-parse', '--verify', source + '^{commit}'])).trim() !== tip) throw new Error('The branch changed. Review it before pushing.');
+    } else recurse = 'no';
+  }
+  return push(recurse);
 }
 
 export async function branchActivity(root: string, order: 'recent' | 'commit'): Promise<Record<string, number>> {
@@ -216,7 +269,8 @@ function knownRemote(info: RepositoryInfo, name: string): string {
 
 export type ConfirmForcePush = (details: { branch: string; remote: string; destination: string; rejected: boolean }) => Promise<boolean>;
 
-export function operate(root: string, op: Operation, autoStash = false, confirmForcePush?: ConfirmForcePush): Promise<void | null> {
+export function operate(root: string, op: Operation, autoStash = false, confirmForcePush?: ConfirmForcePush,
+  confirmSubmodulePush?: ConfirmSubmodulePush): Promise<void | null> {
   return withRepositoryWrite(root, async () => {
     if (op.kind === 'commit' || op.kind === 'amend') {
       if (op.message !== undefined && (!op.message.trim() || op.message.includes('\0'))) throw new Error('Enter a commit message.');
@@ -283,9 +337,10 @@ export function operate(root: string, op: Operation, autoStash = false, confirmF
     let rejected = false;
     if (!op.force) {
       try {
-        await pushRef(root, remote, source, destination, !tracking);
+        if (await pushRef(root, remote, source, destination, !tracking, undefined, confirmSubmodulePush) === null) return null;
         return;
       } catch (error) {
+        if (error instanceof SubmodulePushError) throw error;
         const message = error instanceof Error ? error.message : String(error);
         if (!confirmForcePush || !tracking || !/\[rejected\].*\((?:non-fast-forward|fetch first)\)/.test(message)) throw error;
         rejected = true;
@@ -302,6 +357,6 @@ export function operate(root: string, op: Operation, autoStash = false, confirmF
         latest.upstreams.get(selected)?.remote !== remote || latest.upstreams.get(selected)?.remoteRef !== destination) {
       throw new Error('The branch or its upstream changed. Review it before force pushing.');
     }
-    await pushRef(root, remote, info.branchTips[source], destination, false, lease);
+    if (await pushRef(root, remote, info.branchTips[source], destination, false, lease, confirmSubmodulePush) === null) return null;
   });
 }

@@ -1,5 +1,5 @@
 import { git } from './git';
-import { operate, type ConfirmForcePush } from './operations';
+import { operate, type ConfirmForcePush, type ConfirmSubmodulePush } from './operations';
 import { remoteRepository } from './remoteWebsites';
 
 export interface PullRequestOptions {
@@ -51,10 +51,11 @@ export async function prepareBranchPullRequest(root: string, options: PullReques
   return { remote, url: pullRequestUrl(urls[0], source) };
 }
 
-export async function openBranchPullRequest(root: string, options: PullRequestOptions, open: (url: string) => Promise<boolean>, confirmForcePush?: ConfirmForcePush) {
+export async function openBranchPullRequest(root: string, options: PullRequestOptions, open: (url: string) => Promise<boolean>, confirmForcePush?: ConfirmForcePush,
+  confirmSubmodulePush?: ConfirmSubmodulePush) {
   const target = await prepareBranchPullRequest(root, options);
   if (options.push) {
-    if (await operate(root, { kind: 'push', branch: options.branch, remote: target.remote }, false, confirmForcePush) === null) return null;
+    if (await operate(root, { kind: 'push', branch: options.branch, remote: target.remote }, false, confirmForcePush, confirmSubmodulePush) === null) return null;
     const current = await prepareBranchPullRequest(root, options);
     if (current.url !== target.url) throw new Error('The PR destination changed after pushing. Refresh and choose Create PR again.');
   }

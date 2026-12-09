@@ -28,6 +28,8 @@ The toolbar’s **Open in** menu lists each remote website, plus **Terminal** to
 
 Right-click a local branch and choose **Push and create PR…**, or **Publish to <remote> and create PR…** for a branch without an upstream. After a successful push, Hunkmunk opens the PR form in your browser with the remote branch selected. Finish choosing the target branch and submitting the PR there. These actions are also in the toolbar’s **Push** menu.
 
+Before pushing or publishing, Hunkmunk checks whether the branch references unpublished submodule commits, including nested modules. If any need pushing, **Yes — push submodules first** is selected by default. Press Enter to push them through their own branches and upstreams before the parent, choose **No — push this branch only** to skip them, or press Esc to cancel. A failed submodule push stops the parent push. Submodules without an unambiguous local branch or push destination need to be configured before retrying.
+
 **Create PR…** opens the form without pushing for a local branch with an upstream or a remote branch. Links use the remote’s push URL and support GitHub, GitLab (including hosts named `gitlab.*`), Bitbucket Cloud, and Azure Repos. Unsupported remotes report an error before pushing. A remote with multiple push URLs needs a separate remote for the intended PR destination.
 
 ## Files, staging, and commits

@@ -19,7 +19,7 @@ import { Repositories } from './repositories';
 import { columns, PanelPlacement, type Layout } from './panelPlacement';
 import { isInside, moduleParent, openableSubmodule, submodules } from './submodules';
 import { availableWorktreeBranches, createWorktree, deleteWorktree, openableWorktree, worktreeFolderError, worktreeForDeletion, worktrees } from './worktrees';
-import { branchActivity, branchDeletionStatus, createLocalBranch, editLocalBranch, localBranchStatus, operate, repositoryInfo, type ConfirmForcePush, type BranchEdit } from './operations';
+import { branchActivity, branchDeletionStatus, createLocalBranch, editLocalBranch, localBranchStatus, operate, repositoryInfo, type ConfirmForcePush, type ConfirmSubmodulePush, type BranchEdit } from './operations';
 import { branchOrders, unmergedDeleteTarget, type BranchOrder, type Change, type Operation, type RepositoryLayout } from './types';
 
 function historyOrder(value: unknown) {
@@ -227,6 +227,30 @@ export function activate(context: vscode.ExtensionContext) {
             'Hunkmunk uses --force-with-lease and will refuse if the remote has changed since your last fetch.' },
           'Force Push');
         return answer === 'Force Push' && !closed && allowed.has(root) && vscode.workspace.isTrusted;
+      };
+      const confirmSubmodulePush: ConfirmSubmodulePush = async ({ paths, remote, destination }) => {
+        if (closed || !allowed.has(root) || !vscode.workspace.isTrusted) return undefined;
+        const choice = await new Promise<'push' | 'skip' | undefined>(resolve => {
+          const picker = vscode.window.createQuickPick<vscode.QuickPickItem & { choice: 'push' | 'skip' }>();
+          picker.title = `Push submodules before ${remote}/${destination.replace(/^refs\/heads\//, '')}?`;
+          picker.placeholder = 'Unpushed submodule commits: ' + paths.join(', ') + '. Esc to cancel the push.';
+          picker.items = [
+            { label: 'Yes — push submodules first', description: 'Push required submodule commits, then this branch', choice: 'push' },
+            { label: 'No — push this branch only', description: 'Leave submodule commits unpublished', choice: 'skip' },
+          ];
+          picker.activeItems = [picker.items[0]];
+          let finished = false;
+          const finish = (value?: 'push' | 'skip') => {
+            if (finished) return;
+            finished = true;
+            picker.dispose();
+            resolve(value);
+          };
+          picker.onDidAccept(() => finish((picker.selectedItems[0] ?? picker.activeItems[0])?.choice));
+          picker.onDidHide(() => finish());
+          picker.show();
+        });
+        return !closed && allowed.has(root) && vscode.workspace.isTrusted ? choice : undefined;
       };
       switch (method) {
         case 'integrationState': return integrationState(root);
@@ -472,14 +496,14 @@ export function activate(context: vscode.ExtensionContext) {
         case 'amendStaged': return git.amendStaged(root, commitHash(params.head));
         case 'operate': return operate(root, operationValue(params.op),
           vscode.workspace.getConfiguration('hunkmunk', vscode.Uri.file(root)).get<boolean>('autoStash', false),
-          confirmForcePush);
+          confirmForcePush, confirmSubmodulePush);
         case 'branchPullRequest': {
           if (typeof params.branch !== 'string' || (params.remote !== undefined && typeof params.remote !== 'string')) {
             throw new Error('Select a branch and remote.');
           }
           return openBranchPullRequest(root, { branch: params.branch, remote: params.remote,
             push: params.push === true, remoteBranch: params.remoteBranch === true },
-          async url => !closed && allowed.has(root) && vscode.workspace.isTrusted && await vscode.env.openExternal(vscode.Uri.parse(url)), confirmForcePush);
+          async url => !closed && allowed.has(root) && vscode.workspace.isTrusted && await vscode.env.openExternal(vscode.Uri.parse(url)), confirmForcePush, confirmSubmodulePush);
         }
         case 'selectedBranchAction': {
           const action = params.action;
@@ -497,7 +521,7 @@ export function activate(context: vscode.ExtensionContext) {
             const answer = await vscode.window.showWarningMessage(`Delete ${lines.length} local ${lines.length === 1 ? 'branch' : 'branches'}?`,
               { modal: true, detail: lines.join('\n') + '\n\n' + root }, button);
             return answer === button;
-          }, () => !closed && allowed.has(root) && vscode.workspace.isTrusted);
+          }, () => !closed && allowed.has(root) && vscode.workspace.isTrusted, confirmSubmodulePush);
           if (!result) return null;
           let pins: string[] | undefined;
           if (action === 'delete' && result.completed.length) {

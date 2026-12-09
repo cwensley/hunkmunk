@@ -1,11 +1,12 @@
 import { git } from './git';
-import { editLocalBranch, localBranchStatus, syncSelectedBranch, type BranchEdit } from './operations';
+import { editLocalBranch, localBranchStatus, syncSelectedBranch, type BranchEdit, type ConfirmSubmodulePush } from './operations';
 import { unmergedDeleteTarget, type BatchBranchAction, type SelectedBranch } from './types';
 
 export async function applyBranchSelection(
   root: string, action: BatchBranchAction, branches: SelectedBranch[],
   confirmDelete: (details: string[], force: boolean) => Promise<boolean>,
   canContinue: () => boolean,
+  confirmSubmodulePush?: ConfirmSubmodulePush,
 ) {
   const deletions = new Map<string, BranchEdit>();
   if (action === 'delete') {
@@ -35,7 +36,10 @@ export async function applyBranchSelection(
     }
     try {
       if (action === 'delete') await editLocalBranch(root, branch.name, branch.tip, deletions.get(branch.name)!);
-      else await syncSelectedBranch(root, action, branch);
+      else if (await syncSelectedBranch(root, action, branch, confirmSubmodulePush) === null) {
+        errors.push(`${branch.name}: Push cancelled.`);
+        break;
+      }
       completed.push(branch.name);
     } catch (error) {
       errors.push(`${branch.name}: ${error instanceof Error ? error.message : String(error)}`);
