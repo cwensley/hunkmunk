@@ -6,7 +6,7 @@ import { Diff } from './diff';
 import type { IntegrationState } from '../src/types';
 import { ConflictPane, IntegrationControls } from './rebase';
 import { PathTree } from './pathTree';
-import { useDiscardSelection } from './discardSelection';
+import { listShortcut, useFileSelection } from './fileSelection';
 import { layout, visibleHistory, type GraphRow } from './graph';
 import { graphBranchLabels, GraphRefs } from './graphRefs';
 import { describeBranches } from './branchStatus';
@@ -115,7 +115,7 @@ function FileGroup({
   onSelect: (c: Change) => void;
   action?: 'stage' | 'unstage';
   pending: boolean;
-  onAction: (action: 'stage' | 'unstage', change?: Change) => void;
+  onAction: (action: 'stage' | 'unstage', change?: Change | Change[]) => void;
   onDiscard?: (changes: Change[]) => void;
   submodules?: Submodule[];
   openSubmodule: (path: string) => void;
@@ -124,10 +124,30 @@ function FileGroup({
   copy: (text: string) => void;
 }) {
   const label = action === 'stage' ? 'Stage' : 'Unstage';
-  const selection = useDiscardSelection(entries, onDiscard, pending);
+  const selection = useFileSelection(entries, onDiscard, pending);
   const isSelected = (file: Change) => selection.isSelected(file.path) ?? (selected && fileKey(file) === fileKey(selected));
+  function menuFor(node: string, file?: Change) {
+    const files = selection.contextFiles(node);
+    const module = file && submodules?.find(entry => entry.path === file.path);
+    const multiple = files.length > 1;
+    return [
+      action ? [{ label: multiple ? `${label} ${files.length} files` : label + ' file', disabled: pending,
+        run: () => onAction(action, files) }] : [],
+      file && !multiple ? [{ label: 'Show diff', run: () => onSelect(file) },
+        ...(module ? [{ label: 'Open Submodule', run: () => openSubmodule(module.path), disabled: !module.initialized }] : [])] : [],
+      [{ label: 'Select all files', run: selection.selectAll },
+        { label: multiple ? 'Copy file paths' : 'Copy file path', run: () => copy(files.map(item => item.path).join('\n')) }],
+      onDiscard ? [{ label: multiple ? `Discard changes to ${files.length} files…` : 'Discard changes…',
+        disabled: pending, run: () => onDiscard(files) }] : [],
+    ];
+  }
   return (
-    <section className="file-group" onKeyDown={selection.shortcut}>
+    <section className="file-group" tabIndex={0} aria-label={title} onKeyDown={event => {
+      if (listShortcut(event, 'c')) {
+        const paths = entries.filter(isSelected).map(item => item.path);
+        if (paths.length) { event.preventDefault(); event.stopPropagation(); copy(paths.join('\n')); }
+      } else selection.shortcut(event);
+    }}>
       <div className="pane-title">
         <strong>{title}</strong>
         <small>{entries.length}</small>
@@ -144,12 +164,8 @@ function FileGroup({
       {entries.length === 0 && <p className="empty">No files</p>}
       <PathTree entries={entries} renderFolder={(name, path, contents) => (
         <details key={path} className="file-folder" open>
-          <summary title={path} {...(onDiscard && {
-            'data-change-node': path + '/',
-            className: selection.isSelected(path + '/') ? 'selected' : undefined,
-            onClick: (event: React.MouseEvent<HTMLElement>) => selection.select(event, path + '/'),
-            ...menus.bindings(path, () => selection.menu(path + '/', [])),
-          })}>{name}</summary>
+          <summary title={path} data-change-node={path + '/'} className={selection.isSelected(path + '/') ? 'selected' : undefined}
+            onClick={event => selection.select(event, path + '/')} {...menus.bindings(path, () => menuFor(path + '/'))}>{name}</summary>
           <div className="file-children">{contents()}</div>
         </details>
       )}>{(file, name) => (
@@ -159,17 +175,8 @@ function FileGroup({
         >
           <button
             className="file"
-            data-change-node={onDiscard ? file.path : undefined}
-            {...menus.bindings(file.path, () => {
-              const module = submodules?.find(entry => entry.path === file.path);
-              return selection.menu(file.path, [[
-                ...(action
-                  ? [{ label: label + ' file', run: () => onAction(action, file), disabled: pending }]
-                  : []),
-                { label: 'Show diff', run: () => onSelect(file) },
-                ...(module ? [{ label: 'Open Submodule', run: () => openSubmodule(module.path), disabled: !module.initialized }] : []),
-              ], [{ label: 'Copy file path', run: () => copy(file.path) }]]);
-            })}
+            data-change-node={file.path}
+            {...menus.bindings(file.path, () => menuFor(file.path, file))}
             aria-pressed={Boolean(isSelected(file))}
             aria-label={file.status + ' ' + file.path}
             title={file.oldPath ? file.oldPath + ' → ' + file.path : file.path}
@@ -348,7 +355,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
       refresh();
     }
   }
-  function mutate(action: 'stage' | 'unstage', change?: Change) {
+  function mutate(action: 'stage' | 'unstage', change?: Change | Change[]) {
     void run(action === 'stage' ? 'Staging…' : 'Unstaging…', action, { root, change, amendHead }).catch(
       () => {},
     );
@@ -404,7 +411,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   };
   const group = (title: string, items: Change[], action?: 'stage' | 'unstage') => (
     <FileGroup
-      key={title}
+      key={local ? title : selected?.hash}
       menus={menus}
       copy={copy}
       title={title}
@@ -641,7 +648,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
           {!local && inspector !== 'Changes' ? (
             !selected ? <p className="empty">Select a commit.</p>
             : inspector === 'Commit' ? <CommitMetadata root={root} commit={selected} reveal={reveal} copy={copy} />
-            : <SnapshotBrowser key={selected.hash} root={root} hash={selected.hash} untrackedParent={untrackedParent} width={width} divider={fileDivider} />
+            : <SnapshotBrowser key={selected.hash} root={root} hash={selected.hash} untrackedParent={untrackedParent} width={width} divider={fileDivider} menus={menus} copy={copy} reportError={setFailure} />
           ) : <>
           <div className="files" style={{ width: width + '%' }}>
             {filesError ? (

@@ -257,27 +257,37 @@ export async function diff(root: string, change: Change, hash?: string, untracke
     '--', ...names], diffLimit);
 }
 
-async function updateIndex(root: string, action: 'stage' | 'unstage', change?: Change, amendHead?: string): Promise<void> {
-  if (change && change.group !== (action === 'stage' ? 'unstaged' : 'staged')) throw new Error('Invalid staging action.');
+async function updateIndex(root: string, action: 'stage' | 'unstage', change?: Change | Change[], amendHead?: string): Promise<void> {
+  const selected = Array.isArray(change) ? change : change && [change];
+  const group = action === 'stage' ? 'unstaged' : 'staged';
+  if (selected && (!selected.length || selected.some(file => file.group !== group))) throw new Error('Invalid staging action.');
   const current = await status(root);
   if (amendHead && (await git(root, ['rev-parse', '--verify', 'HEAD'])).trim() !== amendHead) {
     throw new Error('HEAD changed. Reopen Amend last commit to review the new commit.');
   }
   const base = amendHead && action === 'unstage' ? await amendBase(root, amendHead) : undefined;
-  const candidates = base && change ? await stagedAgainst(root, base) : current;
-  if (change && !candidates.some(item => item.path === change.path && item.oldPath === change.oldPath &&
-      item.status === change.status && item.group === change.group && item.untrackedDirectory === change.untrackedDirectory)) {
-    throw new Error('The selected file changed. Refresh and try again.');
-  }
-  if (!change && current.some(item => item.group === 'conflict')) {
+  if (selected) {
+    const candidates = base ? await stagedAgainst(root, base) : current;
+    const byPath = new Map(candidates.filter(file => file.group === group).map(file => [file.path, file]));
+    for (const file of selected) {
+      const item = byPath.get(file.path);
+      if (!item || item.oldPath !== file.oldPath || item.status !== file.status || item.untrackedDirectory !== file.untrackedDirectory) {
+        throw new Error('The selected file changed. Refresh and try again.');
+      }
+    }
+  } else if (current.some(item => item.group === 'conflict')) {
     throw new Error('Resolve conflicts before changing the entire index.');
   }
-  const names = change ? changePaths(change) : ['.'];
-  if (action === 'stage') await git(root, ['add', '-A', '--', ...names]);
-  else await git(root, ['reset', '-q', ...(base ? [base] : []), '--', ...names]);
+  const args = action === 'stage' ? ['add', '-A'] : ['reset', '-q', ...(base ? [base] : [])];
+  if (Array.isArray(change)) {
+    const paths = new Set(change.flatMap(changePaths));
+    await git(root, [...args, '--pathspec-from-file=-', '--pathspec-file-nul'], undefined, undefined, [...paths].join('\0') + '\0');
+  } else {
+    await git(root, [...args, '--', ...(change ? changePaths(change) : ['.'])]);
+  }
 }
 
-export async function mutate(root: string, action: 'stage' | 'unstage', change?: Change, amendHead?: string): Promise<void> {
+export async function mutate(root: string, action: 'stage' | 'unstage', change?: Change | Change[], amendHead?: string): Promise<void> {
   return withRepositoryWrite(root, () => updateIndex(root, action, change, amendHead));
 }
 

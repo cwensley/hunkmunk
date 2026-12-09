@@ -30,6 +30,12 @@ export async function snapshotEntries(root: string, hash: string, folder: string
   return [...entries.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+export async function snapshotPaths(root: string, hash: string, untrackedParent?: string): Promise<string[]> {
+  const trees = untrackedParent ? [hash, untrackedParent] : [hash];
+  const listings = await Promise.all(trees.map(tree => git(root, ['ls-tree', '-rz', '--name-only', tree, '--'])));
+  return [...new Set(listings.flatMap(list => list.split('\0').filter(Boolean)))].sort();
+}
+
 export async function snapshotPreview(root: string, hash: string, path: string): Promise<SnapshotPreview> {
   return blobPreview(root, hash + ':' + path);
 }

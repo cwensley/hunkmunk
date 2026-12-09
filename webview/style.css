@@ -361,6 +361,7 @@ time {
   white-space: nowrap;
   font-size: 0.9em;
 }
+.files > .file-group, .change-panes > div > .file-group:only-child { min-height: 100%; }
 .file-group + .file-group {
   margin-top: 12px;
   border-top: 1px solid var(--edge);

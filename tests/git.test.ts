@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { amendStaged, history, recentHistory, status, files, diff, mutate } from '../src/git';
 import { discard } from '../src/discard';
 import { searchCommits } from '../src/commitSearch';
-import { commitDetails, snapshotEntries, snapshotPreview } from '../src/commitInspector';
+import { commitDetails, snapshotEntries, snapshotPaths, snapshotPreview } from '../src/commitInspector';
 
 function repository(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'hunkmunk-test-'));
@@ -43,6 +43,7 @@ test('commit inspector reads metadata and lazily browses the selected revision, 
   const entries = await snapshotEntries(root, hash, '');
   assert.deepEqual(entries.map(e => [e.name, e.kind]), [['binary', 'file'], ['docs', 'folder'], ['large', 'file'], ['library', 'submodule']]);
   assert.equal(entries.at(-1)?.oid, first);
+  assert.deepEqual(await snapshotPaths(root, hash), ['binary', file, 'large', 'library']);
   assert.deepEqual((await snapshotEntries(root, hash, 'docs')).map(e => e.name), ['notes [v1].txt']);
   assert.deepEqual(await snapshotPreview(root, hash, file), { text: 'committed text\n' });
   assert.deepEqual(await snapshotPreview(root, hash, 'binary'), { notice: 'Binary file.' });
@@ -288,4 +289,20 @@ test('unresolved conflicts are shown and batch staging preserves the conflict', 
   assert.match(await diff(root, entry), /conflict/);
   await assert.rejects(mutate(root, 'stage'), /conflicts/);
   assert.equal((await status(root))[0].group, 'conflict');
+});
+
+test('file selections stage and unstage the exact paths together and reject stale selections', async t => {
+  const { root, git, write } = repository(t);
+  const names = ['a [1]', 'a1', 'two\nlines'];
+  names.forEach(name => write(name, 'base'));
+  git('add', '.'); git('commit', '-qm', 'base');
+  names.forEach(name => write(name, 'modified'));
+  const selected = (await status(root)).filter(file => file.path !== 'a1');
+  await mutate(root, 'stage', selected);
+  const staged = (await status(root)).filter(file => file.group === 'staged');
+  assert.deepEqual(staged.map(file => file.path), selected.map(file => file.path));
+  await mutate(root, 'unstage', staged);
+  git('restore', '--', 'two\nlines');
+  await assert.rejects(mutate(root, 'stage', selected), /selected file changed/);
+  assert.equal(git('diff', '--cached', '--name-only'), '');
 });

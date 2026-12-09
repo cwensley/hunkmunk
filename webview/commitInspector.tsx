@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import type { Commit, SnapshotEntry } from '../src/types';
-import { useQuery } from './rpc';
+import { rpc, useQuery } from './rpc';
+import { listShortcut } from './fileSelection';
+import type { Menus } from './menu';
 
 const tabs = ['Changes', 'Commit', 'File Tree'] as const;
 export type InspectorTab = typeof tabs[number];
@@ -41,10 +43,10 @@ export function CommitMetadata({ root, commit, reveal, copy }: {
 }
 
 type Selection = { path: string; entry: SnapshotEntry };
-type DirectoryProps = { root: string; hash: string; untrackedParent?: string; path: string; selected?: string; select: (file: Selection) => void };
+type DirectoryProps = { root: string; hash: string; untrackedParent?: string; path: string; all: boolean; selected?: string; select: (file: Selection) => void };
 
 function SnapshotDirectory(props: DirectoryProps) {
-  const { root, hash, path, selected, select } = props;
+  const { root, hash, path, all, selected, select } = props;
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const listing = useQuery('snapshotEntries', { root, hash, path, untrackedParent: props.untrackedParent }, 0);
   if (listing?.error) return <p role="alert">{listing.error}</p>;
@@ -54,7 +56,7 @@ function SnapshotDirectory(props: DirectoryProps) {
     const child = path ? path + '/' + entry.name : entry.name;
     if (entry.kind === 'folder') {
       return <details className="file-folder" key={child} open={open.has(child)}>
-        <summary title={child} onClick={event => {
+        <summary className={all ? 'selected' : undefined} title={child} onClick={event => {
           event.preventDefault();
           setOpen(previous => {
             const next = new Set(previous);
@@ -65,22 +67,34 @@ function SnapshotDirectory(props: DirectoryProps) {
         {open.has(child) && <div className="file-children"><SnapshotDirectory {...props} path={child} /></div>}
       </details>;
     }
-    return <div className={'file-row' + (selected === child ? ' selected' : '')} key={child}>
-      <button className="file" title={child} aria-pressed={selected === child} onClick={() => select({ path: child, entry })}>
+    return <div className={'file-row' + (all || selected === child ? ' selected' : '')} key={child}>
+      <button className="file" title={child} aria-pressed={all || selected === child} onClick={() => select({ path: child, entry })}>
         {entry.name}{entry.kind === 'submodule' && <small>Submodule</small>}{entry.kind === 'symlink' && <small>Symlink</small>}
       </button>
     </div>;
   })}</>;
 }
 
-export function SnapshotBrowser({ root, hash, untrackedParent, width, divider }: {
+export function SnapshotBrowser({ root, hash, untrackedParent, width, divider, menus, copy, reportError }: {
+  menus: Menus; copy: (text: string) => void; reportError: (message: string) => void;
   root: string; hash: string; untrackedParent?: string; width: number; divider: React.ReactNode;
 }) {
   const [file, select] = useState<Selection>();
+  const [all, selectAll] = useState(false);
+  function copySelection() {
+    if (all) void rpc('copySnapshotPaths', { root, hash, untrackedParent }).catch(error => reportError(error.message));
+    else if (file) copy(file.path);
+  }
   const result = useQuery('snapshotPreview', file && file.entry.kind !== 'submodule' ? { root, hash: file.entry.sourceHash ?? hash, path: file.path } : null, 0);
   return <>
-    <div className="files" style={{ width: width + '%' }}>
-      <SnapshotDirectory root={root} hash={hash} untrackedParent={untrackedParent} path="" selected={file?.path} select={select} />
+    <div className="files" style={{ width: width + '%' }} tabIndex={0} role="group" aria-label="Commit file tree"
+      onKeyDown={event => {
+        if (listShortcut(event, 'a')) { event.preventDefault(); event.stopPropagation(); selectAll(true); }
+        if (listShortcut(event, 'c') && (all || file)) { event.preventDefault(); event.stopPropagation(); copySelection(); }
+      }} {...menus.bindings('File Tree', [[{ label: 'Select all files', run: () => selectAll(true) },
+        ...(all ? [{ label: 'Copy file paths', run: copySelection }] : [])]])}>
+      <SnapshotDirectory root={root} hash={hash} untrackedParent={untrackedParent} path="" all={all} selected={file?.path}
+        select={entry => { selectAll(false); select(entry); }} />
     </div>
     {divider}
     <section className="diff">

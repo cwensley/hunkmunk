@@ -32,6 +32,7 @@ export type Methods = {
   findCommit: [Root, string | null];
   commitDetails: [Root & { hash: string }, CommitDetails];
   snapshotEntries: [Root & { hash: string; path: string; untrackedParent?: string }, SnapshotEntry[]];
+  copySnapshotPaths: [Root & { hash: string; untrackedParent?: string }, void];
   snapshotPreview: [Root & { hash: string; path: string }, SnapshotPreview];
   history: [Root & { limit: number; target?: string; offset?: number; order: HistoryOrder }, HistoryPage];
   status: [Root, Change[]];
@@ -50,8 +51,8 @@ export type Methods = {
   files: [Root & { hash: string; stash?: boolean }, Change[]];
   diff: [Root & { change: Change; hash?: string; untrackedParent?: string }, string];
   discard: [Root & { changes: Change[] }, void];
-  stage: [Root & { change?: Change; amendHead?: string }, void];
-  unstage: [Root & { change?: Change; amendHead?: string }, void];
+  stage: [Root & { change?: Change | Change[]; amendHead?: string }, void];
+  unstage: [Root & { change?: Change | Change[]; amendHead?: string }, void];
 };
 type Preferences = {
   moduleRoot?: string;

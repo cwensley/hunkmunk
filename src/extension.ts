@@ -8,7 +8,7 @@ import { conflictVersions, integrationState, resumeMerge, startMerge, resolveCon
 import { applyBranchSelection } from './branchSelection';
 import { createStash, editStash, listStashes } from './stashes';
 import { pickCommit } from './commitPicker';
-import { commitDetails, snapshotEntries, snapshotPreview } from './commitInspector';
+import { commitDetails, snapshotEntries, snapshotPaths, snapshotPreview } from './commitInspector';
 import { discard, formerSubmodulePaths, prepareDiscard } from './discard';
 import { Repositories } from './repositories';
 import { columns, PanelPlacement, type Layout } from './panelPlacement';
@@ -387,6 +387,11 @@ export function activate(context: vscode.ExtensionContext) {
           return snapshotEntries(root, commitHash(params.hash), params.path,
             params.untrackedParent === undefined ? undefined : commitHash(params.untrackedParent));
         }
+        case 'copySnapshotPaths': {
+          const paths = await snapshotPaths(root, commitHash(params.hash),
+            params.untrackedParent === undefined ? undefined : commitHash(params.untrackedParent));
+          return vscode.env.clipboard.writeText(paths.join('\n'));
+        }
         case 'snapshotPreview': {
           if (!validPath(params.path)) throw new Error('Select a commit file.');
           return snapshotPreview(root, commitHash(params.hash), params.path);
@@ -532,7 +537,7 @@ export function activate(context: vscode.ExtensionContext) {
           return;
         }
         case 'stage':
-        case 'unstage': return git.mutate(root, method, params.change === undefined ? undefined : changeValue(params.change),
+        case 'unstage': return git.mutate(root, method, Array.isArray(params.change) ? params.change.map(changeValue) : params.change === undefined ? undefined : changeValue(params.change),
           params.amendHead === undefined ? undefined : commitHash(params.amendHead));
         default: throw new Error('Unknown Hunkmunk command.');
       }
