@@ -22,6 +22,36 @@ function repository(t: TestContext) {
   return { root, git, write };
 }
 
+test('diff context and whitespace options apply to working, staged, and committed changes', async t => {
+  const { root, git, write } = repository(t);
+  const original = Array.from({ length: 30 }, (_, i) => `line ${i + 1}\n`).join('');
+  write('context.txt', original);
+  git('add', '.');
+  git('commit', '-qm', 'Original');
+  write('context.txt', original.replace('line 15', 'changed 15'));
+  const options = { contextLines: 0, wholeFile: false, ignoreWhitespace: false };
+  const working = { path: 'context.txt', status: 'M', group: 'unstaged' as const };
+  const check = async (change: typeof working | { path: string; status: string; group: 'staged' | 'commit' }, hash?: string) => {
+    const compact = await diff(root, change, hash, undefined, undefined, options);
+    assert.match(compact, /@@ -15 \+15 @@/);
+    assert.doesNotMatch(compact, /\n line 14\n/);
+    const expanded = await diff(root, change, hash, undefined, undefined, { ...options, contextLines: 6 });
+    assert.match(expanded, /\n line 9\n/);
+    const whole = await diff(root, change, hash, undefined, undefined, { ...options, wholeFile: true });
+    assert.match(whole, /\n line 1\n/);
+    assert.match(whole, /\n line 30\n/);
+  };
+  await check(working);
+  git('add', '.');
+  await check({ ...working, group: 'staged' });
+  git('commit', '-qm', 'Changed');
+  await check({ ...working, group: 'commit' }, git('rev-parse', 'HEAD'));
+  write('context.txt', original.replace('line 15', 'changed   15\t'));
+  assert.match(await diff(root, working), /changed/);
+  assert.equal(await diff(root, working, undefined, undefined, undefined, { ...options, ignoreWhitespace: true }), '');
+  await assert.rejects(diff(root, working, undefined, undefined, undefined, { ...options, contextLines: -1 }), /Invalid diff context/);
+});
+
 test('commit inspector reads metadata and lazily browses the selected revision, including unchanged files', async t => {
   const { root, git, write } = repository(t);
   mkdirSync(join(root, 'docs'));

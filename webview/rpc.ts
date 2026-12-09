@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { RemoteWebsite } from '../src/types';
 import type { ConflictChoice, ConflictVersions, RebaseAction, IntegrationResult, IntegrationState } from '../src/types';
 import type { BatchBranchAction, CommitDetails, SelectedBranch, SnapshotEntry, SnapshotPreview, StashAction, StashEntry } from '../src/types';
-import type { DiffPreview, Change, Commit, HistoryOrder, HistoryPage, LocalBranchStatus, Operation, RepositoryInfo, LayoutChange, RepositoryLayout, Submodule, Worktree } from '../src/types';
+import type { DiffOptions, DiffPreview, Change, Commit, HistoryOrder, HistoryPage, LocalBranchStatus, Operation, RepositoryInfo, LayoutChange, RepositoryLayout, Submodule, Worktree } from '../src/types';
 
 type Root = { root: string };
 export type Methods = {
@@ -54,14 +54,16 @@ export type Methods = {
   editLocalBranch: [Root & { action: 'rename' | 'delete'; branch: string; tip: string }, string[] | null];
   copy: [Root & { text: string }, void];
   files: [Root & { hash: string; base?: string; stash?: boolean }, Change[]];
-  diffPreview: [Root & { change: Change; hash?: string; base?: string; untrackedParent?: string }, DiffPreview];
-  diff: [Root & { change: Change; hash?: string; base?: string; untrackedParent?: string }, string];
+  diffPreview: [Root & { change: Change; hash?: string; base?: string; untrackedParent?: string; options?: DiffOptions }, DiffPreview];
+  diff: [Root & { change: Change; hash?: string; base?: string; untrackedParent?: string; options?: DiffOptions }, string];
   discard: [Root & { changes: Change[] }, void];
   cleanRepository: [Root, void | null];
   stage: [Root & { change?: Change | Change[]; amendHead?: string }, void];
   unstage: [Root & { change?: Change | Change[]; amendHead?: string }, void];
 };
 type Preferences = {
+  diffOptions?: DiffOptions;
+  showInvisibles?: boolean;
   moduleRoot?: string;
   drafts?: Record<string, { summary: string; body: string }>;
   height?: number;

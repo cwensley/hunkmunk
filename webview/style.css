@@ -793,3 +793,36 @@ time {
 .image-after { pointer-events: none; }
 .image-overlay-canvas { max-width: 100%; box-sizing: border-box; }
 .actual-size .image-overlay-canvas { max-width: none; }
+
+
+.diff-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--vscode-panel-border);
+}
+.diff-options button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 3px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--vscode-foreground);
+}
+.diff-options button[aria-pressed='true'] {
+  background: var(--vscode-inputOption-activeBackground, rgba(80, 140, 220, 0.25));
+  border-color: var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder));
+  color: var(--vscode-inputOption-activeForeground, var(--vscode-foreground));
+}
+.diff-options button:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2)); }
+.diff-options button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.diff-context-count { min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
+.invisible-character { color: var(--vscode-editorWhitespace-foreground, #888); }
+
+.invisible-tab { position: relative; }
+.invisible-tab::before { content: '→'; position: absolute; left: 0; }

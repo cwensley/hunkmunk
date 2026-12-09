@@ -5,11 +5,16 @@ import { constants } from 'node:fs';
 import { lstat, open, readlink, realpath } from 'node:fs/promises';
 import * as path from 'node:path';
 import { logGitCommand } from './operationLog';
-import type { Change, Commit, DiffPreview, ImageVersion, HistoryOrder, HistoryPage } from './types';
+import type { Change, Commit, DiffOptions, DiffPreview, ImageVersion, HistoryOrder, HistoryPage } from './types';
 
 const diffLimit = 512 * 1024;
 const diffTooLarge = 'Diff exceeds the preview limit (512 KiB).';
-const diffOptions = ['--no-ext-diff', '--no-textconv', '--no-color', '--find-renames', '--unified=3'];
+function diffArguments(options?: DiffOptions) {
+  const context = options?.wholeFile ? 2147483647 : options?.contextLines ?? 3;
+  if (!Number.isInteger(context) || context < 0 || context > 2147483647) throw new Error('Invalid diff context line count.');
+  return ['--no-ext-diff', '--no-textconv', '--no-color', '--find-renames', '--unified=' + context,
+    ...(options?.ignoreWhitespace ? ['--ignore-all-space'] : [])];
+}
 const queues = new Map<string, Promise<unknown>>();
 
 // A submodule can be deinitialized while its tab is open. Stop discovery at
@@ -240,7 +245,7 @@ async function untrackedDiff(root: string, name: string): Promise<string> {
     ...(content.endsWith('\n') ? [] : ['\\ No newline at end of file'])].join('\n');
 }
 
-export async function diff(root: string, change: Change, hash?: string, untrackedParent?: string, baseHash?: string): Promise<string> {
+export async function diff(root: string, change: Change, hash?: string, untrackedParent?: string, baseHash?: string, options?: DiffOptions): Promise<string> {
   const names = changePaths(change);
   if (change.group === 'commit') {
     if (!hash) throw new Error('Select a commit.');
@@ -248,12 +253,12 @@ export async function diff(root: string, change: Change, hash?: string, untracke
     if (!baseHash && untrackedParent && await git(root, ['ls-tree', '-z', untrackedParent, '--', change.path])) {
       revisions[1] = untrackedParent;
     }
-    return git(root, ['diff-tree', '--no-commit-id', '-r', '-p', ...diffOptions, ...revisions, '--', ...names], diffLimit);
+    return git(root, ['diff-tree', '--no-commit-id', '-r', '-p', ...diffArguments(options), ...revisions, '--', ...names], diffLimit);
   }
   if (change.group === 'conflict') return 'This file has a merge conflict. Resolve it in your editor.';
   if (change.status === '??') return change.untrackedDirectory ? 'Untracked repository directory.' : untrackedDiff(root, change.path);
   const base = change.group === 'staged' && hash ? [await amendBase(root, hash)] : [];
-  return git(root, ['diff', ...diffOptions, ...(change.group === 'staged' ? ['--cached', ...base] : []),
+  return git(root, ['diff', ...diffArguments(options), ...(change.group === 'staged' ? ['--cached', ...base] : []),
     '--', ...names], diffLimit);
 }
 
@@ -299,12 +304,12 @@ async function workingImage(root: string, name: string): Promise<Buffer | ImageV
   } finally { await handle.close(); }
 }
 
-export async function diffPreview(root: string, change: Change, hash?: string, untrackedParent?: string, baseHash?: string): Promise<DiffPreview> {
+export async function diffPreview(root: string, change: Change, hash?: string, untrackedParent?: string, baseHash?: string, options?: DiffOptions): Promise<DiffPreview> {
   changePaths(change);
   const oldName = change.oldPath ?? change.path;
   if (change.group === 'conflict' || change.untrackedDirectory ||
       (!imageTypes[path.extname(change.path).toLowerCase()] && !imageTypes[path.extname(oldName).toLowerCase()])) {
-    return { kind: 'text', patch: await diff(root, change, hash, untrackedParent, baseHash) };
+    return { kind: 'text', patch: await diff(root, change, hash, untrackedParent, baseHash, options) };
   }
   let before: string | undefined;
   let after: string | undefined;

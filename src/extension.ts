@@ -558,8 +558,11 @@ export function activate(context: vscode.ExtensionContext) {
           const change = changeValue(params.change);
           const hash = change.group === 'commit' || (change.group === 'staged' && params.hash !== undefined)
             ? commitHash(params.hash) : undefined;
+          const options = params.options as { contextLines: number; wholeFile: boolean; ignoreWhitespace: boolean } | undefined;
+          if (options !== undefined && (!options || !Number.isInteger(options.contextLines) || options.contextLines < 0 || options.contextLines > 2147483647 ||
+              typeof options.wholeFile !== 'boolean' || typeof options.ignoreWhitespace !== 'boolean')) throw new Error('Invalid diff options.');
           return (method === 'diffPreview' ? git.diffPreview : git.diff)(root, change, hash, params.untrackedParent === undefined ? undefined : commitHash(params.untrackedParent),
-            params.base === undefined ? undefined : commitHash(params.base));
+            params.base === undefined ? undefined : commitHash(params.base), options);
         }
         case 'cleanRepository': {
           const choice = await vscode.window.showQuickPick([

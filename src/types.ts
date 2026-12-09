@@ -38,6 +38,12 @@ export interface StashEntry {
 }
 export type StashAction = 'apply' | 'pop' | 'rename' | 'delete';
 
+export interface DiffOptions {
+  contextLines: number;
+  wholeFile: boolean;
+  ignoreWhitespace: boolean;
+}
+
 export interface Worktree {
   path: string;
   name: string;

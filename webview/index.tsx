@@ -1,7 +1,7 @@
 import { HeaderMessages, StatusMessage, StatusMessages } from './statusMessages';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Change, Commit, HistoryOrder, Operation, LayoutChange, RepositoryLayout, StashEntry, Submodule } from '../src/types';
+import type { Change, Commit, DiffOptions, HistoryOrder, Operation, LayoutChange, RepositoryLayout, StashEntry, Submodule } from '../src/types';
 import { CommitMetadata, InspectorTabs, SnapshotBrowser, tabId, type InspectorTab } from './commitInspector';
 import { Diff } from './diff';
 import type { IntegrationState } from '../src/types';
@@ -307,10 +307,14 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   const filesError = local ? status?.error || amend?.error || amendStaged?.error : files?.error;
   const file = entries?.find(c => fileKey(c) === (local ? localFile : histFile))
     ?? (local ? entries?.find(c => c.group === 'conflict') : undefined) ?? entries?.[0];
+  const [diffOptions, setDiffOptions] = useState<DiffOptions>(() => preferences().diffOptions ?? {
+    contextLines: 3, wholeFile: false, ignoreWhitespace: false,
+  });
+  const [showInvisibles, setShowInvisibles] = useState(() => preferences().showInvisibles ?? false);
   const patch = useQuery(
     'diffPreview',
     file && file.group !== 'conflict'
-      ? { root, change: file, hash: local ? (file.group === 'staged' ? amendHead : undefined) : tip, base, untrackedParent }
+      ? { root, change: file, hash: local ? (file.group === 'staged' ? amendHead : undefined) : tip, base, untrackedParent, options: diffOptions }
       : null,
     local ? worktreeRevision : revision,
   );
@@ -761,6 +765,10 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
             }} open={() => { void rpc('openConflictFile', { root, path: file.path }).catch(error => setFailure(error.message)); }} /> : <Diff
             key={[root, base, local ? 'local' : tip, file && fileKey(file)].join('|')}
             change={file}
+            options={diffOptions}
+            setOptions={options => { setDiffOptions(options); remember({ diffOptions: options }); }}
+            showInvisibles={showInvisibles}
+            setShowInvisibles={value => { setShowInvisibles(value); remember({ showInvisibles: value }); }}
             preview={patch?.value}
             error={patch?.error}
           />}

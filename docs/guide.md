@@ -171,3 +171,7 @@ To preserve a floating window’s exact bounds, leave it open when quitting VS C
 Right-click the tab and choose **Use Active Editor Group by Default**, or run that command from the Command Palette, to clear saved placement and use the main window’s active group.
 
 The centered header shows progress while Git is working and stays blank when idle. Errors and warnings appear there; choose **Details** to read full messages or dismiss them. **Operation log** opens live Git output and this VS Code session’s operation history. **Shift+F10** opens a focused item’s context menu; commit and file rows include hash/path copying and inspection actions.
+
+### Diff display options
+
+The diff toolbar offers **−** and **+** to decrease or increase context by three lines, **Show whole file** to include all unchanged lines around changes, **Ignore whitespace** to hide whitespace-only differences, and **Show invisibles** to mark spaces (·), tabs (→), and line endings (↵/␍). Turning off whole-file mode restores your context count. These settings stay selected when switching files and are restored with the tab. Large diffs remain subject to the 512 KiB preview limit and can be expanded with **Show more lines**.
