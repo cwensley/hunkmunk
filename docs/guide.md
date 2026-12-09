@@ -68,7 +68,7 @@ Use **Repository actions (⋯) → Clean repository…** for a complete working-
 
 Cleaning resets staged and tracked files to HEAD and permanently deletes untracked and ignored files and directories, including build output, local configuration, and untracked nested repositories. Submodule cleanup also discards their local edits and checks out the commits recorded by their parents with detached HEADs. Initialization may download missing modules or commits. Branches and stashes are kept. Finish or abort any in-progress Git operation first.
 
-- Click a branch to inspect its tip; double-click a local branch to check it out. Double-click a remote branch to use its local tracking branch or create a same-named tracking branch. If several locals track it, choose one.
+- Click a branch to inspect its tip; double-click a local branch to check it out, or open its folder in a new VS Code window if it is already checked out in a worktree. Double-click a remote branch to use its local tracking branch or create a same-named tracking branch. If several locals track it, choose one.
 - Use the toolbar to fetch, pull, or push. Pull applies to the checkout and requires a fast-forward. A local branch’s context menu can push or publish it without switching your checkout.
 - Right-click a remote to fetch it; **Remotes → Fetch All Remotes** runs `git fetch --all`. With multiple remotes, this also appears in the **Fetch** dropdown.
 - **Local branches → New branch…** creates a branch at the current commit; double-click it to check out.

@@ -340,6 +340,7 @@ export function Sidebar({
   function branchRow(branch: string, label: string, remote?: string) {
     const ref = remote ? remote + '/' + branch : branch;
     const current = !remote && branch === info?.branch;
+    const worktree = !remote ? worktrees?.value?.find(entry => !entry.detachedHead && entry.revision === branch) : undefined;
     const state = !remote ? branchStates.get('refs/heads/' + branch) : undefined;
     const pinned = !remote && pins.has(branch);
     const key = (remote ? 'refs/remotes/' : 'refs/heads/') + ref;
@@ -428,13 +429,19 @@ export function Sidebar({
         key={ref}
         className={'branch-row' + (current ? ' current' : '') + (matchesCommit ? ' selected' : '') + (marked ? ' marked-branch' : '')}
         aria-pressed={marked || matchesCommit}
-        title={[ref, state?.description, state?.missing].filter(Boolean).join('\n')}
+        title={[ref, state?.description, state?.missing, worktree && (worktree.prunable
+          ? 'Worktree folder is unavailable' : 'Double-click to open in a new VS Code window')].filter(Boolean).join('\n')}
         {...menus.bindings(!remote && marked && selection.size > 1 ? selectionTitle : ref, menuItems)}
         onClick={event => {
           if (event.detail < 2) chooseRevision(key, event.metaKey || event.ctrlKey);
         }}
         onDoubleClick={event => {
-          if (busy || event.ctrlKey || event.metaKey) return;
+          if (event.ctrlKey || event.metaKey) return;
+          if (worktree) {
+            if (!worktree.prunable) openWorktree(worktree.path);
+            return;
+          }
+          if (busy) return;
           if (checkouts.length > 1) menus.show(event.currentTarget, ref, [checkouts]);
           else if (!checkouts.length) createTracking.run();
           else if (!checkouts[0].disabled) checkouts[0].run();
