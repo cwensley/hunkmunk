@@ -1,6 +1,7 @@
 import { lstat, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { git, withRepositoryWrite } from './git';
+import { verifyTarget } from './branchTarget';
 import { blobPreview } from './commitInspector';
 import type { ConflictChoice, ConflictVersions, RebaseAction, IntegrationResult, IntegrationState } from './types';
 
@@ -47,20 +48,9 @@ async function runIntegration(root: string, kind: 'merge' | 'rebase', args: stri
   return { paused: (await integrationState(root))?.kind === kind, conflicts: !!await unmerged(root) };
 }
 
-async function verifyTarget(root: string, branch: string, head: string, target: string, ref?: string) {
-  const [current, tip] = await Promise.all([
-    git(root, ['symbolic-ref', '-q', 'HEAD']), git(root, ['rev-parse', '--verify', 'HEAD']),
-  ]);
-  if (current.trimEnd() !== 'refs/heads/' + branch || tip.trim() !== head) throw new Error('The checked-out branch changed. Select the target again.');
-  if (target === head) throw new Error('Select a different commit.');
-  if (ref && (await git(root, ['show-ref', '--verify', '--hash', ref])).trim() !== target) throw new Error('The target branch moved. Select it again.');
-  const dir = (await git(root, ['rev-parse', '--absolute-git-dir'])).trimEnd();
-  const operations = ['rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'sequencer'];
-  if ((await readdir(dir)).some(name => operations.includes(name))) throw new Error('Finish the current Git operation before starting another.');
-}
-
 export function startRebase(root: string, branch: string, head: string, target: string, ref: string | undefined, autoStash: boolean) {
   return withRepositoryWrite(root, async () => {
+    if (target === head) throw new Error('Select a different commit.');
     await verifyTarget(root, branch, head, target, ref);
     return runIntegration(root, 'rebase', [autoStash ? '--autostash' : '--no-autostash', '--no-fork-point', '--', target]);
   });
@@ -76,6 +66,7 @@ export function resumeRebase(root: string, action: RebaseAction, token: string) 
 
 export function startMerge(root: string, branch: string, head: string, target: string, ref: string | undefined, autoStash: boolean) {
   return withRepositoryWrite(root, async () => {
+    if (target === head) throw new Error('Select a different commit.');
     await verifyTarget(root, branch, head, target, ref);
     const source = ref?.replace(/^refs\/(heads|remotes)\//, '') ?? target.slice(0, 10);
     return runIntegration(root, 'merge', ['--ff', '--commit', '--no-squash', '--no-edit', '--no-overwrite-ignore',

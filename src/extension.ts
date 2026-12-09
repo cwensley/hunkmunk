@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import { lstat, realpath } from 'node:fs/promises';
 import * as git from './git';
+import { resetBranch, type ResetMode } from './branchTarget';
 import { OperationLog } from './operationLog';
 import { conflictVersions, integrationState, resumeMerge, startMerge, resolveConflict, resumeRebase, startRebase } from './rebase';
 import { applyBranchSelection } from './branchSelection';
@@ -214,6 +215,7 @@ export function activate(context: vscode.ExtensionContext) {
       if (typeof root !== 'string' || !allowed.has(root)) throw new Error('Open a repository in this workspace.');
       switch (method) {
         case 'integrationState': return integrationState(root);
+        case 'resetBranch':
         case 'startMerge':
         case 'startRebase': {
           const target = commitHash(params.target), head = commitHash(params.head);
@@ -221,6 +223,25 @@ export function activate(context: vscode.ExtensionContext) {
           if (typeof branch !== 'string' || !branch || (ref !== undefined && (typeof ref !== 'string' ||
               !/^refs\/(heads|remotes)\/.+/.test(ref) || ref.includes('\0')))) throw new Error('Select a target branch or commit.');
           const name = typeof ref === 'string' ? ref.replace(/^refs\/(heads|remotes)\//, '') : target.slice(0, 10);
+          if (method === 'resetBranch') {
+            const choices: (vscode.QuickPickItem & { mode: ResetMode })[] = [
+              { mode: 'mixed', label: 'Mixed', description: 'Reset staging to the target and keep working files.' },
+              { mode: 'soft', label: 'Soft', description: 'Keep the current staging and working files.' },
+              { mode: 'hard', label: 'Hard', description: 'Replace staging and tracked working files with the target.' },
+            ];
+            const title = `Reset ${branch} to ${name}` + (ref ? ` (${target.slice(0, 10)})` : '');
+            const choice = await vscode.window.showQuickPick(choices, { title,
+              placeHolder: 'Choose how to reset the checked-out branch' });
+            if (!choice) return null;
+            if (choice.mode === 'hard') {
+              const answer = await vscode.window.showWarningMessage(`Hard reset ${branch} to ${name}?`, { modal: true,
+                detail: `${root}\n${head.slice(0, 10)} → ${target.slice(0, 10)}\n\nGit will replace staging and tracked files with the target, discarding local edits. Untracked files or directories in the way can also be removed.` }, 'Hard Reset');
+              if (answer !== 'Hard Reset') return null;
+            }
+            if (closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
+            await resetBranch(root, branch, head, target, ref, choice.mode);
+            return;
+          }
           const merge = method === 'startMerge';
           const button = merge ? 'Merge' : 'Rebase';
           const title = merge ? `Merge ${name} into ${branch}?` : `Rebase ${branch} onto ${name}?`;

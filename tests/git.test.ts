@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, w
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { amendStaged, history, recentHistory, status, files, diff, mutate } from '../src/git';
+import { resetBranch, type ResetMode } from '../src/branchTarget';
 import { discard } from '../src/discard';
 import { searchCommits } from '../src/commitSearch';
 import { commitDetails, snapshotEntries, snapshotPaths, snapshotPreview } from '../src/commitInspector';
@@ -305,4 +306,44 @@ test('file selections stage and unstage the exact paths together and reject stal
   git('restore', '--', 'two\nlines');
   await assert.rejects(mutate(root, 'stage', selected), /selected file changed/);
   assert.equal(git('diff', '--cached', '--name-only'), '');
+});
+
+for (const mode of ['soft', 'mixed', 'hard'] satisfies ResetMode[]) {
+  test(`branch reset in ${mode} mode applies the selected target to the correct Git trees`, async t => {
+    const { root, git, write } = repository(t);
+    write('tracked', 'target'); git('add', '.'); git('commit', '-qm', 'target');
+    const target = git('rev-parse', 'HEAD');
+    git('branch', 'target-branch');
+    git('update-ref', 'refs/remotes/origin/topic', target);
+    write('tracked', 'tip'); git('commit', '-qam', 'tip');
+    const head = git('rev-parse', 'HEAD');
+    write('tracked', 'staged'); git('add', 'tracked'); write('tracked', 'working');
+    write('untracked', 'keep');
+    const ref = { soft: undefined, mixed: 'refs/heads/target-branch', hard: 'refs/remotes/origin/topic' }[mode];
+    await resetBranch(root, 'main', head, target, ref, mode);
+    assert.equal(git('branch', '--show-current'), 'main');
+    assert.equal(git('rev-parse', 'HEAD'), target);
+    assert.equal(git('rev-parse', 'ORIG_HEAD'), head);
+    assert.equal(git('show', ':tracked'), mode === 'soft' ? 'staged' : 'target');
+    assert.equal(readFileSync(join(root, 'tracked'), 'utf8'), mode === 'hard' ? 'target' : 'working');
+    assert.equal(readFileSync(join(root, 'untracked'), 'utf8'), 'keep');
+  });
+}
+
+test('reset validates the checkout and target before changing files, and accepts the current tip', async t => {
+  const { root, git, write } = repository(t);
+  write('file', 'base'); git('add', '.'); git('commit', '-qm', 'base');
+  const base = git('rev-parse', 'HEAD');
+  git('commit', '-q', '--allow-empty', '-m', 'tip');
+  const tip = git('rev-parse', 'HEAD');
+  git('branch', 'target', tip); git('branch', 'other', tip);
+  write('file', 'keep'); git('add', 'file');
+  await assert.rejects(resetBranch(root, 'other', tip, base, undefined, 'hard'), /checked-out branch changed/);
+  await assert.rejects(resetBranch(root, 'main', base, tip, undefined, 'hard'), /checked-out branch changed/);
+  await assert.rejects(resetBranch(root, 'main', tip, base, 'refs/heads/target', 'hard'), /target branch moved/);
+  assert.equal(git('show', ':file'), 'keep');
+  assert.equal(git('rev-parse', 'HEAD'), tip);
+  await resetBranch(root, 'main', tip, tip, undefined, 'mixed');
+  assert.equal(git('show', ':file'), 'base');
+  assert.equal(readFileSync(join(root, 'file'), 'utf8'), 'keep');
 });

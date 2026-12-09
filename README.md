@@ -55,6 +55,8 @@ Local and remote branches appear beside their commit in the graph. When a local 
 
 Double-click a local branch to check it out. Double-click a branch under **Remotes** to switch to its local tracking branch, or create and check out a same-named tracking branch if it has none. If several local branches track it, choose one from the menu.
 
+To reset the checked-out branch, right-click a commit, local branch, or remote-tracking branch and choose **Reset … to …**. **Soft** moves the branch pointer and keeps the index and working files. **Mixed** also resets the index to the target, leaving working files available as local changes. **Hard** replaces the index and tracked working files with the target. It can remove untracked files in the way and requires a separate confirmation. You can also select the current tip to unstage changes with Mixed or discard tracked changes with Hard.
+
 Right-click a local branch, remote-tracking branch, or commit and choose **Merge … into …** to merge it into the checked-out branch. Git fast-forwards when possible and creates a merge commit when the histories diverge. If Git stops on conflicts, **Local Changes** shows both versions of each file. **Keep current** takes the checked-out branch’s version. **Accept incoming** takes the version being merged. You can also edit and stage your own resolution. Choose **Complete merge** once all conflicts are resolved, or **Abort merge** to cancel.
 
 Right-click a local branch, remote-tracking branch, or commit and choose **Rebase … onto …** to replay the checked-out branch on that target. Confirm the branch names before starting.

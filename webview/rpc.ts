@@ -8,6 +8,7 @@ export type Methods = {
   integrationState: [Root, IntegrationState | null];
   startRebase: [Root & { branch: string; head: string; target: string; ref?: string }, IntegrationResult | null];
   resumeRebase: [Root & { action: RebaseAction; token: string }, IntegrationResult | null];
+  resetBranch: [Root & { branch: string; head: string; target: string; ref?: string }, void | null];
   startMerge: [Root & { branch: string; head: string; target: string; ref?: string }, IntegrationResult | null];
   resumeMerge: [Root & { action: 'continue' | 'abort'; token: string }, IntegrationResult | null];
   conflictVersions: [Root & { path: string }, ConflictVersions];

@@ -374,7 +374,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   }
   function integrationItems(target: string, ref?: string) {
     const repo = info?.value;
-    if (!repo?.branch || !repo.head || !target || target === repo.head || integrating) return [];
+    if (!repo?.branch || !repo.head || !target || integrating) return [];
     const { branch, head } = repo;
     const name = ref ? ref.replace(/^refs\/(heads|remotes)\//, '') : target.slice(0, 10);
     const disabled = busy || !integration || !!integration.error;
@@ -384,10 +384,14 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
         if (result?.paused || result?.conflicts) { setLocal(true); setAmend(null); setLocalFile(''); }
       }).catch(() => {});
     };
-    return [
+    const items = target === head ? [] : [
       { label: `Merge ${name} into ${branch}…`, disabled, run: () => start('startMerge') },
       { label: `Rebase ${branch} onto ${name}…`, disabled, run: () => start('startRebase') },
     ];
+    items.push({ label: `Reset ${branch} to ${name}…`, disabled, run: () => {
+      void run(`Resetting ${branch} to ${name}…`, 'resetBranch', { root, branch, head, target, ref }).catch(() => {});
+    } });
+    return items;
   }
   function copy(text: string) {
     void rpc('copy', { root, text }).catch((error) => setFailure(error.message));
