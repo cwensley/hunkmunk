@@ -133,7 +133,10 @@ export interface RebaseState {
   token: string;
 }
 export type RebaseAction = 'continue' | 'skip' | 'abort';
-export type RebaseResult = { paused: boolean; conflicts: boolean };
+export type IntegrationState =
+  | (RebaseState & { kind: 'rebase' })
+  | { kind: 'merge'; branch: string; targets: string[]; token: string };
+export type IntegrationResult = { paused: boolean; conflicts: boolean };
 export type ConflictChoice = 'current' | 'incoming' | 'edited';
 export interface ConflictVersions {
   token: string;

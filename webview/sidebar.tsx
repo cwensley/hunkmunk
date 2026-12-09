@@ -117,7 +117,7 @@ export function Toolbar({
 export function Sidebar({
   stashes, newStash, editStash, inspectStash, selectedStash,
   createBranch,
-  rebaseItems,
+  integrationItems,
   createWorktree,
   openWorktree,
   deleteWorktree,
@@ -149,7 +149,7 @@ export function Sidebar({
   selectedStash?: StashEntry;
   root: string;
   createBranch: (tip: string) => void;
-  rebaseItems: (target: string, ref?: string) => MenuItem[];
+  integrationItems: (target: string, ref?: string) => MenuItem[];
   createWorktree: () => void;
   openWorktree: (path: string) => void;
   deleteWorktree: (path: string) => void;
@@ -341,7 +341,7 @@ export function Sidebar({
         { label: 'Copy branch name', run: () => copy(ref) },
       ];
       const sync: MenuItem[] = [];
-      const rebase = rebaseItems(hash, (remote ? 'refs/remotes/' : 'refs/heads/') + ref);
+      const integrate = integrationItems(hash, (remote ? 'refs/remotes/' : 'refs/heads/') + ref);
       if (remote) {
         const switches = [...checkouts];
         if (!tracking.includes(branch)) switches.push(createTracking);
@@ -355,7 +355,7 @@ export function Sidebar({
           sync.push({ label: 'Push ' + localName + ' to ' + ref, disabled: busy,
             run: () => execute({ kind: 'push', branch: localName }) });
         }
-        return tracksCurrent ? [sync, rebase, switches, inspect] : [switches, rebase, sync, inspect];
+        return tracksCurrent ? [sync, integrate, switches, inspect] : [switches, integrate, sync, inspect];
       }
 
       const upstream = info && Object.hasOwn(info.localUpstreams, branch)
@@ -384,7 +384,7 @@ export function Sidebar({
       };
       return [
         current ? [...sync, ...checkouts] : [...checkouts, ...sync],
-        rebase,
+        integrate,
         inspect,
         [{ label: pinned ? 'Unpin branch' : 'Pin branch', disabled: busy, run: () => togglePin(branch) },
           { label: 'Rename branch…', run: () => edit('rename'), disabled: busy }],

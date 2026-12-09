@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ConflictChoice, ConflictVersions, RebaseAction, RebaseResult, RebaseState } from '../src/types';
+import type { ConflictChoice, ConflictVersions, RebaseAction, IntegrationResult, IntegrationState } from '../src/types';
 import type { BatchBranchAction, CommitDetails, SelectedBranch, SnapshotEntry, SnapshotPreview, StashAction, StashEntry } from '../src/types';
 import type { Change, Commit, HistoryOrder, HistoryPage, LocalBranchStatus, Operation, RepositoryInfo, LayoutChange, RepositoryLayout, Submodule, Worktree } from '../src/types';
 
 type Root = { root: string };
 export type Methods = {
-  rebaseState: [Root, RebaseState | null];
-  startRebase: [Root & { branch: string; head: string; target: string; ref?: string }, RebaseResult | null];
-  resumeRebase: [Root & { action: RebaseAction; token: string }, RebaseResult | null];
+  integrationState: [Root, IntegrationState | null];
+  startRebase: [Root & { branch: string; head: string; target: string; ref?: string }, IntegrationResult | null];
+  resumeRebase: [Root & { action: RebaseAction; token: string }, IntegrationResult | null];
+  startMerge: [Root & { branch: string; head: string; target: string; ref?: string }, IntegrationResult | null];
+  resumeMerge: [Root & { action: 'continue' | 'abort'; token: string }, IntegrationResult | null];
   conflictVersions: [Root & { path: string }, ConflictVersions];
   openConflictFile: [Root & { path: string }, void];
   resolveConflict: [Root & { path: string; choice: ConflictChoice; token: string }, void];

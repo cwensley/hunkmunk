@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { conflictVersions, rebaseState, resolveConflict, resumeRebase, startRebase } from '../src/rebase';
+import { conflictVersions, integrationState, startMerge, resumeMerge, rebaseState, resolveConflict, resumeRebase, startRebase } from '../src/rebase';
 
 function fixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'hunkmunk-rebase-'));
@@ -78,4 +78,63 @@ test('rebase guards the current tip and target, preserves dirty work, and can ab
   await resumeRebase(linked, 'abort', (await rebaseState(linked))!.token);
   assert.equal(git('-C', linked, 'rev-parse', 'HEAD'), head);
   assert.match(git('-C', linked, 'diff'), /local dirty work/);
+});
+
+test('merging a remote branch can abort or resolve files and create a two-parent commit', async t => {
+  const { root, head, target, git } = fixture(t);
+  const ref = 'refs/remotes/origin/main';
+  git('update-ref', ref, target);
+  const start = () => startMerge(root, 'topic', head, target, ref, false);
+  assert.deepEqual(await start(), { paused: true, conflicts: true });
+  const state = await integrationState(root);
+  assert.ok(state?.kind === 'merge');
+  assert.deepEqual(state.targets, [target]);
+  assert.equal(state.branch, 'topic');
+  assert.equal(await rebaseState(root), null);
+  await assert.rejects(resumeMerge(root, 'continue', state.token), /Resolve each/);
+  await assert.rejects(resumeMerge(root, 'abort', 'stale'), /merge changed/);
+  await resumeMerge(root, 'abort', state.token);
+  assert.equal(git('rev-parse', 'HEAD'), head);
+  assert.equal(git('status', '--porcelain'), '');
+  assert.equal(await integrationState(root), null);
+
+  await start();
+  const active = (await integrationState(root))!;
+  const file = await conflictVersions(root, 'take [1]');
+  assert.deepEqual(file.current, { text: 'topic' });
+  assert.deepEqual(file.incoming, { text: 'main' });
+  for (const name of ['keep', 'take [1]', 'edited', 'deleted']) {
+    await resolveConflict(root, name, name === 'keep' ? 'current' : 'incoming', (await conflictVersions(root, name)).token);
+  }
+  assert.deepEqual(await resumeMerge(root, 'continue', active.token), { paused: false, conflicts: false });
+  assert.equal(git('show', '-s', '--format=%P'), head + ' ' + target);
+  assert.equal(git('show', 'HEAD:keep'), 'topic');
+  assert.equal(git('show', 'HEAD:take [1]'), 'main');
+  assert.equal(git('ls-files', 'deleted'), '');
+  assert.equal(await integrationState(root), null);
+});
+
+test('merge by SHA fast-forwards, accepts an ancestor as already merged, and guards stale targets', async t => {
+  const { root, head, base, target, git } = fixture(t);
+  git('switch', '-qc', 'review', base);
+  await assert.rejects(startMerge(root, 'review', base, head, 'refs/heads/main', false), /target branch moved/);
+  await assert.rejects(startMerge(root, 'topic', base, head, undefined, false), /checked-out branch changed/);
+  assert.deepEqual(await startMerge(root, 'review', base, target, undefined, false), { paused: false, conflicts: false });
+  assert.equal(git('rev-parse', 'HEAD'), target);
+  await startMerge(root, 'review', target, base, undefined, false);
+  assert.equal(git('rev-parse', 'HEAD'), target);
+});
+
+test('a clean divergent merge commits immediately and reapplies tracked edits with autostash', async t => {
+  const { root, head, base, git, write } = fixture(t);
+  git('switch', '-qc', 'docs', base);
+  write('notes', 'new documentation');
+  git('add', 'notes'); git('commit', '-qm', 'docs');
+  const incoming = git('rev-parse', 'HEAD');
+  git('switch', '-q', 'topic');
+  write('edited', 'work in progress');
+  assert.deepEqual(await startMerge(root, 'topic', head, incoming, 'refs/heads/docs', true), { paused: false, conflicts: false });
+  assert.equal(git('rev-list', '-1', '--parents', 'HEAD').split(' ').slice(1).join(' '), head + ' ' + incoming);
+  assert.equal(git('show', 'HEAD:notes'), 'new documentation');
+  assert.match(git('diff'), /work in progress/);
 });

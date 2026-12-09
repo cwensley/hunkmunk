@@ -1,24 +1,28 @@
 import React from 'react';
-import type { ConflictChoice, RebaseAction, RebaseState, SnapshotPreview } from '../src/types';
+import type { ConflictChoice, RebaseAction, IntegrationState, SnapshotPreview } from '../src/types';
 import { useQuery } from './rpc';
 
-export function RebaseControls({ state, conflicts, busy, act }: {
-  state: RebaseState; conflicts?: number; busy: boolean; act: (action: RebaseAction) => void;
+export function IntegrationControls({ state, conflicts, busy, act }: {
+  state: IntegrationState; conflicts?: number; busy: boolean; act: (action: RebaseAction) => void;
 }) {
-  return <section className="rebase-controls" aria-label="Rebase in progress">
+  const rebase = state.kind === 'rebase';
+  const operation = rebase ? 'rebase' : 'merge';
+  const progress = rebase && state.step && state.total && `Commit ${state.step} of ${state.total}`;
+  return <section className="rebase-controls" aria-label={rebase ? 'Rebase in progress' : 'Merge in progress'}>
     <div>
-      <strong>Rebasing {state.branch} onto {state.onto.slice(0, 10)}</strong>
-      <small>{[state.step && state.total && `Commit ${state.step} of ${state.total}`, state.commit.slice(0, 10),
+      <strong>{rebase ? `Rebasing ${state.branch} onto ${state.onto.slice(0, 10)}`
+        : `Merging ${state.targets.map(hash => hash.slice(0, 10)).join(', ')} into ${state.branch}`}</strong>
+      <small>{[progress, rebase && state.commit.slice(0, 10),
         conflicts === undefined ? '' : conflicts ? `${conflicts} unresolved ${conflicts === 1 ? 'file' : 'files'}` : 'Ready to continue'].filter(Boolean).join(' · ')}</small>
     </div>
-    <button className="bulk" disabled={busy || conflicts !== 0} onClick={() => act('continue')}>Continue rebase</button>
-    <button className="bulk" disabled={busy} onClick={() => act('skip')}>Skip commit…</button>
-    <button className="bulk" disabled={busy} onClick={() => act('abort')}>Abort rebase…</button>
+    <button className="bulk" disabled={busy || conflicts !== 0} onClick={() => act('continue')}>{rebase ? 'Continue rebase' : 'Complete merge'}</button>
+    {rebase && <button className="bulk" disabled={busy} onClick={() => act('skip')}>Skip commit…</button>}
+    <button className="bulk" disabled={busy} onClick={() => act('abort')}>Abort {operation}…</button>
   </section>;
 }
 
 export function ConflictPane({ root, path, revision, state, busy, resolve, open }: {
-  root: string; path: string; revision: number; state?: RebaseState | null; busy: boolean;
+  root: string; path: string; revision: number; state?: IntegrationState | null; busy: boolean;
   resolve: (choice: ConflictChoice, token: string) => void; open: () => void;
 }) {
   const versions = useQuery('conflictVersions', { root, path }, revision);
@@ -36,7 +40,9 @@ export function ConflictPane({ root, path, revision, state, busy, resolve, open 
   return <section className="diff conflict-pane" aria-label="Resolve file conflict">
     <div className="pane-title"><strong title={path}>{path}</strong><small>Conflict</small></div>
     {versions?.error ? <p role="alert">{versions.error}</p> : !data ? <p className="empty">Loading conflict…</p> : <>
-      {state && <p className="conflict-help">Current is the version on the rebased branch so far. Incoming is from the commit being replayed.</p>}
+      {state && <p className="conflict-help">{state.kind === 'merge'
+        ? `Current is the version on ${state.branch}. Incoming is from the commit being merged.`
+        : 'Current is the version on the rebased branch so far. Incoming is from the commit being replayed.'}</p>}
       <div className="conflict-sides">
         {side('Current', 'current', data.current)}
         {side('Incoming', 'incoming', data.incoming)}

@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { lstat, realpath } from 'node:fs/promises';
 import * as git from './git';
 import { OperationLog } from './operationLog';
-import { conflictVersions, rebaseState, resolveConflict, resumeRebase, startRebase } from './rebase';
+import { conflictVersions, integrationState, resumeMerge, startMerge, resolveConflict, resumeRebase, startRebase } from './rebase';
 import { applyBranchSelection } from './branchSelection';
 import { createStash, editStash, listStashes } from './stashes';
 import { pickCommit } from './commitPicker';
@@ -213,18 +213,34 @@ export function activate(context: vscode.ExtensionContext) {
       const root = params.root;
       if (typeof root !== 'string' || !allowed.has(root)) throw new Error('Open a repository in this workspace.');
       switch (method) {
-        case 'rebaseState': return rebaseState(root);
+        case 'integrationState': return integrationState(root);
+        case 'startMerge':
         case 'startRebase': {
           const target = commitHash(params.target), head = commitHash(params.head);
           const { branch, ref } = params;
           if (typeof branch !== 'string' || !branch || (ref !== undefined && (typeof ref !== 'string' ||
-              !/^refs\/(heads|remotes)\/.+/.test(ref) || ref.includes('\0')))) throw new Error('Select a branch or commit to rebase onto.');
+              !/^refs\/(heads|remotes)\/.+/.test(ref) || ref.includes('\0')))) throw new Error('Select a target branch or commit.');
           const name = typeof ref === 'string' ? ref.replace(/^refs\/(heads|remotes)\//, '') : target.slice(0, 10);
-          const answer = await vscode.window.showWarningMessage(`Rebase ${branch} onto ${name}?`,
-            { modal: true, detail: `Git will replay commits from ${branch} onto ${target.slice(0, 10)}. Replayed commits receive new hashes.` }, 'Rebase');
-          if (answer !== 'Rebase' || closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
-          return startRebase(root, branch, head, target, ref,
+          const merge = method === 'startMerge';
+          const button = merge ? 'Merge' : 'Rebase';
+          const title = merge ? `Merge ${name} into ${branch}?` : `Rebase ${branch} onto ${name}?`;
+          const detail = merge ? `Git will fast-forward ${branch} when possible or create a merge commit with ${target.slice(0, 10)}.`
+            : `Git will replay commits from ${branch} onto ${target.slice(0, 10)}. Replayed commits receive new hashes.`;
+          const answer = await vscode.window.showWarningMessage(title, { modal: true, detail }, button);
+          if (answer !== button || closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
+          const start = merge ? startMerge : startRebase;
+          return start(root, branch, head, target, ref,
             vscode.workspace.getConfiguration('hunkmunk', vscode.Uri.file(root)).get<boolean>('autoStash', false));
+        }
+        case 'resumeMerge': {
+          const { action, token } = params;
+          if (typeof token !== 'string' || (action !== 'continue' && action !== 'abort')) throw new Error('Select a merge action.');
+          if (action === 'abort') {
+            const answer = await vscode.window.showWarningMessage('Abort merge?', { modal: true,
+              detail: 'Git will discard the merge resolutions and attempt to restore your worktree to its pre-merge state.' }, 'Abort Merge');
+            if (answer !== 'Abort Merge' || closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
+          }
+          return resumeMerge(root, action, token);
         }
         case 'resumeRebase': {
           const { action, token } = params;
@@ -255,6 +271,10 @@ export function activate(context: vscode.ExtensionContext) {
           const { path, choice, token } = params;
           if (!validPath(path) || typeof token !== 'string' || (choice !== 'current' && choice !== 'incoming' && choice !== 'edited')) {
             throw new Error('Select a conflicted file and a resolution.');
+          }
+          const uri = vscode.Uri.joinPath(vscode.Uri.file(root), path);
+          if (vscode.workspace.textDocuments.some(doc => doc.isDirty && doc.uri.toString() === uri.toString())) {
+            throw new Error('Save or revert the open file before resolving its conflict.');
           }
           return resolveConflict(root, path, choice, token);
         }

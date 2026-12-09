@@ -3,8 +3,8 @@ import { createRoot } from 'react-dom/client';
 import type { Change, Commit, HistoryOrder, Operation, LayoutChange, RepositoryLayout, StashEntry, Submodule } from '../src/types';
 import { CommitMetadata, InspectorTabs, SnapshotBrowser, tabId, type InspectorTab } from './commitInspector';
 import { Diff } from './diff';
-import type { RebaseState } from '../src/types';
-import { ConflictPane, RebaseControls } from './rebase';
+import type { IntegrationState } from '../src/types';
+import { ConflictPane, IntegrationControls } from './rebase';
 import { PathTree } from './pathTree';
 import { useDiscardSelection } from './discardSelection';
 import { layout, visibleHistory, type GraphRow } from './graph';
@@ -200,8 +200,8 @@ function FileGroup({
   );
 }
 
-function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, order, setOrder, rebase }: {
-  rebase?: { value?: RebaseState | null; error?: string };
+function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, order, setOrder, integration }: {
+  integration?: { value?: IntegrationState | null; error?: string };
   worktreeRevision: number; repositoryLayout: RepositoryLayout; root: string; revision: number; refresh: () => void;
   order: HistoryOrder; setOrder: (order: HistoryOrder) => void;
 }) {
@@ -211,10 +211,10 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
     void rpc('saveLayout', { root, ...change }).catch(error => setFailure(error.message));
   }
   const [local, setLocalView] = useState(false);
-  const rebasing = !!rebase?.value;
+  const integrating = !!integration?.value;
   useEffect(() => {
-    if (rebasing) { setLocalView(true); setAmend(null); }
-  }, [rebasing]);
+    if (integrating) { setLocalView(true); setAmend(null); }
+  }, [integrating]);
   const stashes = useQuery('stashes', { root }, revision);
   const stashesByHash = useMemo(() => {
     const byHash = new Map<string, StashEntry>();
@@ -365,16 +365,22 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
     };
     return run(labels[op.kind], 'operate', { root, op });
   }
-  function rebaseItems(target: string, ref?: string) {
+  function integrationItems(target: string, ref?: string) {
     const repo = info?.value;
-    if (!repo?.branch || !repo.head || !target || target === repo.head || rebasing) return [];
+    if (!repo?.branch || !repo.head || !target || target === repo.head || integrating) return [];
     const { branch, head } = repo;
     const name = ref ? ref.replace(/^refs\/(heads|remotes)\//, '') : target.slice(0, 10);
-    return [{ label: `Rebase ${branch} onto ${name}…`, disabled: busy || !rebase || !!rebase.error, run: () => {
-      void run('Rebasing ' + branch + '…', 'startRebase', { root, branch, head, target, ref }).then(result => {
+    const disabled = busy || !integration || !!integration.error;
+    const start = (method: 'startMerge' | 'startRebase') => {
+      const label = method === 'startMerge' ? `Merging ${name} into ${branch}…` : `Rebasing ${branch}…`;
+      void run(label, method, { root, branch, head, target, ref }).then(result => {
         if (result?.paused || result?.conflicts) { setLocal(true); setAmend(null); setLocalFile(''); }
       }).catch(() => {});
-    }}];
+    };
+    return [
+      { label: `Merge ${name} into ${branch}…`, disabled, run: () => start('startMerge') },
+      { label: `Rebase ${branch} onto ${name}…`, disabled, run: () => start('startRebase') },
+    ];
   }
   function copy(text: string) {
     void rpc('copy', { root, text }).catch((error) => setFailure(error.message));
@@ -384,7 +390,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   }
   const actions = {
     info: info?.value,
-    busy: busy || rebasing,
+    busy: busy || integrating,
     copy,
     menus,
     execute: (op: Operation) => {
@@ -393,7 +399,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   };
   const newStash = {
     label: 'New stash…',
-    disabled: busy || rebasing || !info?.value?.head || !status?.value?.length || conflicts.length > 0,
+    disabled: busy || integrating || !info?.value?.head || !status?.value?.length || conflicts.length > 0,
     run: () => { void run('Stashing changes…', 'createStash', { root }).catch(() => {}); },
   };
   const group = (title: string, items: Change[], action?: 'stage' | 'unstage') => (
@@ -461,7 +467,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
           }).catch(() => {});
         }}
         createBranch={tip => { void run('Creating branch…', 'createLocalBranch', { root, tip }).catch(() => {}); }}
-        rebaseItems={rebaseItems}
+        integrationItems={integrationItems}
         createWorktree={() => { void run('Creating worktree…', 'createWorktree', { root }).catch(() => {}); }}
         openWorktree={path => { void rpc('openWorktree', { root, path }).catch(error => setFailure(error.message)); }}
         deleteWorktree={path => { void run('Deleting worktree…', 'deleteWorktree', { root, path }).catch(() => {}); }}
@@ -494,12 +500,21 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
       }}/>
       <main>
         <Toolbar {...actions} root={root} refresh={refresh} newStash={local ? newStash : undefined} />
-        {rebase?.error && <p role="alert">{rebase.error}</p>}
-        {rebase?.value && <RebaseControls state={rebase.value} busy={busy} conflicts={status?.value && conflicts.length}
+        {integration?.error && <p role="alert">{integration.error}</p>}
+        {integration?.value && <IntegrationControls state={integration.value} busy={busy} conflicts={status?.value && conflicts.length}
           act={action => {
-            if (!rebase.value) return;
+            const state = integration.value;
+            if (!state) return;
+            if (state.kind === 'merge') {
+              if (action === 'skip') return;
+              const label = action === 'abort' ? 'Aborting merge…' : 'Completing merge…';
+              void run(label, 'resumeMerge', { root, action, token: state.token }).then(result => {
+                if (result?.conflicts) { setLocal(true); setLocalFile(''); }
+              }).catch(() => {});
+              return;
+            }
             const labels = { continue: 'Continuing rebase…', skip: 'Skipping commit…', abort: 'Aborting rebase…' };
-            void run(labels[action], 'resumeRebase', { root, action, token: rebase.value.token }).then(result => {
+            void run(labels[action], 'resumeRebase', { root, action, token: state.token }).then(result => {
               if (result?.conflicts) { setLocal(true); setLocalFile(''); }
             }).catch(() => {});
           }} />}
@@ -568,7 +583,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
                           key={c.hash}
                           className={'commit ' + (selected?.hash === c.hash ? 'selected' : '')}
                           aria-pressed={selected?.hash === c.hash}
-                          {...menus.bindings(c.hash.slice(0, 8), [[{ label: 'Inspect commit', run: () => pickCommit(c) }], rebaseItems(c.hash), [
+                          {...menus.bindings(c.hash.slice(0, 8), [[{ label: 'Inspect commit', run: () => pickCommit(c) }], integrationItems(c.hash), [
                             { label: 'Copy commit hash', run: () => copy(c.hash) },
                             { label: 'Copy commit subject', run: () => copy(c.subject) },
                           ]])}
@@ -652,7 +667,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
             )}
           </div>
           {fileDivider}
-          {local && file?.group === 'conflict' ? <ConflictPane key={file.path} root={root} path={file.path} state={rebase?.value}
+          {local && file?.group === 'conflict' ? <ConflictPane key={file.path} root={root} path={file.path} state={integration?.value}
             revision={worktreeRevision} busy={busy} resolve={(choice, token) => {
               void run('Resolving conflict…', 'resolveConflict', { root, path: file.path, choice, token }).catch(() => {});
             }} open={() => { void rpc('openConflictFile', { root, path: file.path }).catch(error => setFailure(error.message)); }} /> : <Diff
@@ -664,7 +679,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
           </>}
         </div>
         {!local && <InspectorTabs active={inspector} select={setInspector} />}
-        {local && !rebasing && (
+        {local && !integrating && (
           <CommitComposer
             root={root}
             head={info?.value?.head ?? null}
@@ -683,7 +698,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   );
 }
 
-function HeaderStatus({ root, loading, error, rebasing }: { root?: string; loading: boolean; error?: string; rebasing: boolean }) {
+function HeaderStatus({ root, loading, error, paused }: { root?: string; loading: boolean; error?: string; paused?: string }) {
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const listener = ({ data }: MessageEvent) => {
@@ -694,7 +709,7 @@ function HeaderStatus({ root, loading, error, rebasing }: { root?: string; loadi
   }, [root]);
   const activity = useQuery('operationStatus', root ? { root } : null, revision);
   const working = !!activity?.value || loading;
-  const status = activity?.value || (error || activity?.error ? 'Repository unavailable' : loading ? 'Loading repository…' : rebasing ? 'Rebase paused' : root ? 'Ready' : 'No repository');
+  const status = activity?.value || (error || activity?.error ? 'Repository unavailable' : loading ? 'Loading repository…' : paused || (root ? 'Ready' : 'No repository'));
   return <div className="header-status" role="status">
     {working && <span className="operation-spinner" aria-hidden="true" />}
     <span title={status}>{status}</span>
@@ -729,7 +744,7 @@ function App() {
     window.addEventListener('message', listener);
     return () => window.removeEventListener('message', listener);
   }, [root]);
-  const rebase = useQuery('rebaseState', root ? { root } : null, revision);
+  const integration = useQuery('integrationState', root ? { root } : null, revision);
   const savedLayout = useQuery('repositoryLayout', root ? { root } : null, 0);
   return (
     <>
@@ -757,7 +772,7 @@ function App() {
             </select>
           ) : root && <span title={root}>{basename(root)}</span>}
         </div>
-        <HeaderStatus rebasing={!!rebase?.value} root={root} loading={!repos || (!!root && !savedLayout)} error={repos?.error || savedLayout?.error} />
+        <HeaderStatus paused={integration?.value && (integration.value.kind === 'merge' ? 'Merge paused' : 'Rebase paused') || undefined} root={root} loading={!repos || (!!root && !savedLayout)} error={repos?.error || savedLayout?.error} />
         <div className="header-actions">
           <button className="bulk" onClick={() => void rpc('openOperationLog', {}).catch(error => setSelectionError(error.message))}>Operation log</button>
           <button className="refresh" onClick={refresh}>
@@ -769,7 +784,7 @@ function App() {
       {repos?.error || savedLayout?.error ? (
         <p role="alert">{repos?.error || savedLayout?.error}</p>
       ) : root && savedLayout?.value ? (
-        <Repo rebase={rebase} worktreeRevision={worktreeRevision} repositoryLayout={savedLayout.value} key={root} root={root} revision={revision} refresh={refresh}
+        <Repo integration={integration} worktreeRevision={worktreeRevision} repositoryLayout={savedLayout.value} key={root} root={root} revision={revision} refresh={refresh}
           order={chosenOrder ?? repos?.value?.historyOrder ?? 'date'} setOrder={order => {
             chooseOrder(order);
             void rpc('setHistoryOrder', { root, order }).catch(error => setSelectionError(error.message));

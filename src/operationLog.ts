@@ -34,7 +34,7 @@ export class OperationLog {
     try {
       const result = await operationOutput.run(line, task);
       if (result === null) outcome = 'Cancelled';
-      else if (typeof result === 'object' && result && 'paused' in result && result.paused) outcome = 'Rebase paused';
+      else if (typeof result === 'object' && result && 'paused' in result && result.paused) outcome = 'Paused';
       else if (typeof result === 'object' && result && 'error' in result && typeof result.error === 'string') {
         outcome = 'Completed with errors';
         line(result.error);
@@ -56,7 +56,7 @@ export class OperationLog {
 // Only record commands inside a user operation. Read-only plumbing can return
 // binary records, file contents, or thousands of refs and doesn't belong in this log.
 const commands = new Set(['add', 'branch', 'checkout', 'commit', 'commit-tree', 'fetch', 'pull', 'push', 'reset',
-  'restore', 'rm', 'stash', 'submodule', 'switch', 'worktree', 'rebase', 'update-index']);
+  'restore', 'rm', 'stash', 'submodule', 'switch', 'worktree', 'rebase', 'merge', 'update-index']);
 export function logGitCommand(args: string[], child: ChildProcess) {
   const write = operationOutput.getStore();
   if (!write) return;
