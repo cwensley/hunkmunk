@@ -13,7 +13,7 @@ const queues = new Map<string, Promise<void>>();
 
 // A submodule can be deinitialized while its tab is open. Stop discovery at
 // its parent directory so a command cannot fall back to the parent repository.
-function gitEnvironment(root: string) {
+export function gitEnvironment(root: string) {
   const ceilings = [process.env.GIT_CEILING_DIRECTORIES, path.dirname(root)].filter(Boolean);
   return { ...process.env, GIT_CEILING_DIRECTORIES: ceilings.join(path.delimiter), GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' };
 }
@@ -56,7 +56,7 @@ async function historyOffset(root: string, target: string, limit: number, orderF
       if (hash === target) return Math.max(0, index - Math.min(20, limit - 1));
       index++;
     }
-    throw await finished ?? new Error('Branch tip is no longer in history. Refresh and try again.');
+    throw await finished ?? new Error('This commit is no longer in history. Refresh and try again.');
   } finally {
     lines.close();
     scan.kill();

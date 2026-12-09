@@ -2,6 +2,8 @@ import * as vscode from 'vscode';
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import * as git from './git';
+import { pickCommit } from './commitPicker';
+import { commitDetails, snapshotEntries, snapshotPreview } from './commitInspector';
 import { discard, formerSubmodulePaths, prepareDiscard } from './discard';
 import { Repositories } from './repositories';
 import { columns, PanelPlacement, type Layout } from './panelPlacement';
@@ -148,6 +150,7 @@ export function activate(context: vscode.ExtensionContext) {
     view.webview.options = options;
     const webview = view.webview;
     let closed = false;
+    const panelClosed = new AbortController();
     let allowed = new Set<string>();
     let observation = 0;
     let firstLocation = true;
@@ -259,6 +262,16 @@ export function activate(context: vscode.ExtensionContext) {
           }
           throw new Error('Invalid sidebar preference.');
         }
+        case 'commitDetails': return commitDetails(root, commitHash(params.hash));
+        case 'snapshotEntries': {
+          if (params.path !== '' && !validPath(params.path)) throw new Error('Select a commit folder.');
+          return snapshotEntries(root, commitHash(params.hash), params.path);
+        }
+        case 'snapshotPreview': {
+          if (!validPath(params.path)) throw new Error('Select a commit file.');
+          return snapshotPreview(root, commitHash(params.hash), params.path);
+        }
+        case 'findCommit': return pickCommit(root, panelClosed.signal);
         case 'recentHistory': return git.recentHistory(root);
         case 'history': {
           const limit = params.limit;
@@ -370,6 +383,7 @@ export function activate(context: vscode.ExtensionContext) {
     });
     view.onDidDispose(() => {
       closed = true;
+      panelClosed.abort();
       if (panels.get(moduleRoot) === view) panels.delete(moduleRoot);
       listener.dispose();
       viewState.dispose();

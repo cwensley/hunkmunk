@@ -9,6 +9,21 @@ export interface Commit {
 
 export type HistoryOrder = 'date' | 'topological';
 
+export interface CommitDetails {
+  author: string;
+  authored: string;
+  committer: string;
+  committed: string;
+  message: string;
+}
+
+export interface SnapshotEntry {
+  name: string;
+  kind: 'folder' | 'file' | 'symlink' | 'submodule';
+  oid: string;
+}
+export type SnapshotPreview = { text: string } | { notice: string };
+
 export interface Submodule {
   path: string;
   initialized: boolean;

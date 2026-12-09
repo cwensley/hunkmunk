@@ -270,6 +270,29 @@ time {
   flex: 1;
   min-height: 0;
 }
+.inspector-tabs {
+  display: flex;
+  flex-shrink: 0;
+  border-top: 1px solid var(--edge);
+  background: var(--side);
+}
+.inspector-tabs button {
+  padding: 6px 12px;
+  color: var(--subtle);
+  border-top: 2px solid transparent;
+}
+.inspector-tabs button[aria-selected="true"] {
+  border-color: var(--vscode-focusBorder);
+  color: var(--vscode-foreground);
+}
+.commit-metadata { flex: 1; min-width: 0; overflow: auto; padding: 8px 14px; }
+.commit-metadata dl { display: grid; grid-template-columns: max-content 1fr; gap: 5px 14px; }
+.commit-metadata dt { color: var(--subtle); }
+.commit-metadata dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.commit-metadata button { padding: 1px 4px; color: var(--vscode-textLink-foreground); overflow-wrap: anywhere; }
+.commit-message { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.snapshot-text { overflow: auto; margin: 0; padding: 8px; tab-size: 4; font-family: var(--vscode-editor-font-family, monospace); }
+.snapshot-notice { padding: 0 8px; overflow-wrap: anywhere; }
 .files {
   min-width: 0;
 }

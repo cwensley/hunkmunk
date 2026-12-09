@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { amendStaged, history, recentHistory, status, files, diff, mutate } from '../src/git';
 import { discard } from '../src/discard';
+import { searchCommits } from '../src/commitSearch';
+import { commitDetails, snapshotEntries, snapshotPreview } from '../src/commitInspector';
 
 function repository(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'hunkmunk-test-'));
@@ -18,6 +20,58 @@ function repository(t: TestContext) {
   const write = (name: string, contents: string) => writeFileSync(join(root, name), contents);
   return { root, git, write };
 }
+
+test('commit inspector reads metadata and lazily browses the selected revision, including unchanged files', async t => {
+  const { root, git, write } = repository(t);
+  mkdirSync(join(root, 'docs'));
+  const file = 'docs/notes [v1].txt';
+  write(file, 'committed text\n');
+  writeFileSync(join(root, 'binary'), Buffer.from([1, 0, 2]));
+  writeFileSync(join(root, 'large'), Buffer.alloc(512 * 1024 + 1, 'x'));
+  git('add', '.');
+  git('commit', '-qm', 'First');
+  const first = git('rev-parse', 'HEAD');
+  git('update-index', '--add', '--cacheinfo', '160000', first, 'library');
+  git('commit', '-qm', 'Add library', '-m', 'First paragraph.\n\nSecond paragraph.', '--author=Contributor <contributor@example.test>');
+  const hash = git('rev-parse', 'HEAD');
+  write(file, 'working text');
+  const metadata = await commitDetails(root, hash);
+  assert.equal(metadata.author, 'Contributor <contributor@example.test>');
+  assert.equal(metadata.committer, 'Test Author <author@example.test>');
+  assert.equal(metadata.message, 'Add library\n\nFirst paragraph.\n\nSecond paragraph.\n');
+  assert.ok(Number.isFinite(Date.parse(metadata.authored)) && Number.isFinite(Date.parse(metadata.committed)));
+  const entries = await snapshotEntries(root, hash, '');
+  assert.deepEqual(entries.map(e => [e.name, e.kind]), [['binary', 'file'], ['docs', 'folder'], ['large', 'file'], ['library', 'submodule']]);
+  assert.equal(entries.at(-1)?.oid, first);
+  assert.deepEqual((await snapshotEntries(root, hash, 'docs')).map(e => e.name), ['notes [v1].txt']);
+  assert.deepEqual(await snapshotPreview(root, hash, file), { text: 'committed text\n' });
+  assert.deepEqual(await snapshotPreview(root, hash, 'binary'), { notice: 'Binary file.' });
+  assert.match((await snapshotPreview(root, hash, 'large') as { notice: string }).notice, /preview limit/);
+  assert.ok(!(await snapshotEntries(root, first, '')).some(e => e.name === 'library'));
+});
+
+test('commit search finds literal text, author identity and SHA across branches and reveals the result', async t => {
+  const { root, git } = repository(t);
+  git('commit', '--allow-empty', '-qm', 'Initial commit');
+  git('switch', '-qc', 'review');
+  git('commit', '--allow-empty', '--author=Élodie Dupont <reviewer@example.test>',
+    '-qm', 'Update tests', '-m', 'Follow up on [review].* after testing.');
+  const target = git('rev-parse', 'HEAD');
+  git('switch', '-q', 'main');
+  for (const query of [target, target.slice(0, 8).toUpperCase(), 'ÉLODIE', 'Reviewer@', 'update tests', '[review].*']) {
+    const hits = [];
+    for await (const match of searchCommits(root, query, new AbortController().signal)) hits.push(match);
+    assert.deepEqual(hits.map(hit => hit.hash), [target]);
+    assert.equal(hits[0].subject, 'Update tests');
+  }
+  const before = await history(root, 1, target);
+  assert.equal(before.commits[0].hash, target);
+  const controller = new AbortController();
+  const iterator = searchCommits(root, 'test', controller.signal);
+  assert.equal((await iterator.next()).done, false);
+  controller.abort();
+  assert.equal((await iterator.next()).done, true);
+});
 
 test('discard restores selected literal paths from the index and removes only selected new files', async t => {
   const { root, git, write } = repository(t);

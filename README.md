@@ -41,6 +41,10 @@ Right-click a linked worktree and choose **Delete Worktree…** to review its pa
 
 Scroll down in the commit graph to load older commits automatically. Click a local or remote branch to select its tip in the graph. For an older tip, Hunkmunk loads the surrounding commits. **Back to latest** returns to the newest history.
 
+Choose **Find commit…** above the graph to search across branches by full or partial SHA, author name or email, or text in the commit subject or body. Select a result to reveal it in the graph and inspect its changed files. Choose **Search for more matches…** to continue past the first 50 results.
+
+The tabs at the bottom of History follow the selected commit. **Changes** shows its changed files and diffs. **Commit** shows the full message, SHA, author and committer with dates, and parent commits you can select in the graph. **File Tree** lets you browse all files at that revision, including unchanged files. Expand a folder and select a file to preview its committed contents.
+
 The graph defaults to **Date order**, using commit dates while keeping children above their parents. Choose **Topological order** in the graph header to keep parallel lines of development grouped together. Hunkmunk remembers the order for the workspace.
 
 Local and remote branches appear beside their commit in the graph. When a local branch and its remote upstream share a tip, hover over the cloud on the local label to see the upstream’s full name. When their tips differ, each branch appears at its own commit.

@@ -1,0 +1,95 @@
+import React, { useState } from 'react';
+import type { Commit, SnapshotEntry } from '../src/types';
+import { useQuery } from './rpc';
+
+const tabs = ['Changes', 'Commit', 'File Tree'] as const;
+export type InspectorTab = typeof tabs[number];
+export const tabId = (tab: InspectorTab) => 'commit-tab-' + tabs.indexOf(tab);
+
+export function InspectorTabs({ active, select }: { active: InspectorTab; select: (tab: InspectorTab) => void }) {
+  return <div className="inspector-tabs" role="tablist" aria-label="Selected commit">
+    {tabs.map((tab, i) => <button key={tab} id={tabId(tab)} role="tab" aria-selected={active === tab}
+      aria-controls="commit-panel" tabIndex={active === tab ? 0 : -1} onClick={() => select(tab)}
+      onKeyDown={event => {
+        const next = { ArrowLeft: (i + tabs.length - 1) % tabs.length, ArrowRight: (i + 1) % tabs.length,
+          Home: 0, End: tabs.length - 1 }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        select(tabs[next]);
+        document.getElementById(tabId(tabs[next]))?.focus();
+      }}>{tab}</button>)}
+  </div>;
+}
+
+export function CommitMetadata({ root, commit, reveal, copy }: {
+  root: string; commit: Commit; reveal: (hash: string) => void; copy: (text: string) => void;
+}) {
+  const response = useQuery('commitDetails', { root, hash: commit.hash }, 0);
+  if (response?.error) return <p role="alert">{response.error}</p>;
+  const data = response?.value;
+  if (!data) return <p className="empty">Loading commit details…</p>;
+  return <article className="commit-metadata">
+    <dl>
+      <dt>Commit SHA</dt><dd><code>{commit.hash}</code> <button onClick={() => copy(commit.hash)}>Copy SHA</button></dd>
+      <dt>Author</dt><dd>{data.author} · <time dateTime={data.authored}>{data.authored}</time></dd>
+      <dt>Committer</dt><dd>{data.committer} · <time dateTime={data.committed}>{data.committed}</time></dd>
+      <dt>Parents</dt><dd>{commit.parents.length ? commit.parents.map(parent =>
+        <button key={parent} onClick={() => reveal(parent)} title={'Show parent ' + parent}>{parent}</button>) : 'Root commit'}</dd>
+    </dl>
+    <pre className="commit-message">{data.message || '(Empty commit message)'}</pre>
+  </article>;
+}
+
+type Selection = { path: string; entry: SnapshotEntry };
+type DirectoryProps = { root: string; hash: string; path: string; selected?: string; select: (file: Selection) => void };
+
+function SnapshotDirectory(props: DirectoryProps) {
+  const { root, hash, path, selected, select } = props;
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const listing = useQuery('snapshotEntries', { root, hash, path }, 0);
+  if (listing?.error) return <p role="alert">{listing.error}</p>;
+  if (!listing?.value) return <p className="empty">Loading folder…</p>;
+  if (!listing.value.length) return <p className="empty">Empty folder</p>;
+  return <>{listing.value.map(entry => {
+    const child = path ? path + '/' + entry.name : entry.name;
+    if (entry.kind === 'folder') {
+      return <details className="file-folder" key={child} open={open.has(child)}>
+        <summary title={child} onClick={event => {
+          event.preventDefault();
+          setOpen(previous => {
+            const next = new Set(previous);
+            if (next.has(child)) next.delete(child); else next.add(child);
+            return next;
+          });
+        }}>{entry.name}</summary>
+        {open.has(child) && <div className="file-children"><SnapshotDirectory {...props} path={child} /></div>}
+      </details>;
+    }
+    return <div className={'file-row' + (selected === child ? ' selected' : '')} key={child}>
+      <button className="file" title={child} aria-pressed={selected === child} onClick={() => select({ path: child, entry })}>
+        {entry.name}{entry.kind === 'submodule' && <small>Submodule</small>}{entry.kind === 'symlink' && <small>Symlink</small>}
+      </button>
+    </div>;
+  })}</>;
+}
+
+export function SnapshotBrowser({ root, hash, width, divider }: { root: string; hash: string; width: number; divider: React.ReactNode }) {
+  const [file, select] = useState<Selection>();
+  const result = useQuery('snapshotPreview', file && file.entry.kind !== 'submodule' ? { root, hash, path: file.path } : null, 0);
+  return <>
+    <div className="files" style={{ width: width + '%' }}>
+      <SnapshotDirectory root={root} hash={hash} path="" selected={file?.path} select={select} />
+    </div>
+    {divider}
+    <section className="diff">
+      {file && <div className="pane-title"><strong title={file.path}>{file.path}</strong></div>}
+      {!file ? <p className="empty">Select a file to see its contents at this commit.</p>
+        : file.entry.kind === 'submodule' ? <p className="snapshot-notice">Submodule commit <code>{file.entry.oid}</code></p>
+        : result?.error ? <p role="alert">{result.error}</p>
+        : !result?.value ? <p className="empty">Loading file…</p>
+        : 'notice' in result.value ? <p className="empty">{result.value.notice}</p>
+        : result.value.text ? <pre className="snapshot-text" tabIndex={0}>{result.value.text}</pre>
+        : <p className="empty">Empty file</p>}
+    </section>
+  </>;
+}

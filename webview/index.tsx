@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Change, Commit, HistoryOrder, Operation, SidebarChange, SidebarLayout, Submodule } from '../src/types';
+import { CommitMetadata, InspectorTabs, SnapshotBrowser, tabId, type InspectorTab } from './commitInspector';
 import { Diff } from './diff';
 import { PathTree } from './pathTree';
 import { useDiscardSelection } from './discardSelection';
@@ -222,6 +223,7 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
   const [historyTarget, setHistoryTarget] = useState<string>();
   const revealOnLoad = useRef<string | undefined>(undefined);
   const [hash, setHash] = useState('');
+  const [inspector, setInspector] = useState<InspectorTab>('Changes');
   const [histFile, setHistFile] = useState('');
   const [localFile, setLocalFile] = useState('');
   const [pending, setPending] = useState('');
@@ -250,7 +252,7 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
     : status?.value;
   const commits = history?.page?.commits ?? (preview ? recent?.value : undefined);
   const selected = commits?.find((c) => c.hash === hash) ?? commits?.[0];
-  const files = useQuery('files', !local && selected ? { root, hash: selected.hash } : null, revision);
+  const files = useQuery('files', !local && inspector === 'Changes' && selected ? { root, hash: selected.hash } : null, revision);
   const entries = local ? localEntries : files?.value;
   const filesError = local ? status?.error || amend?.error || amendStaged?.error : files?.error;
   const file = entries?.find((c) => fileKey(c) === (local ? localFile : histFile)) ?? entries?.[0];
@@ -403,6 +405,10 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
       setHistoryTarget(tip);
     }
   }
+  const fileDivider = <Split vertical value={width} set={n => {
+    setWidth(n);
+    remember({ width: n });
+  }} />;
   return (
     <div className="workspace" style={{ '--sidebar-width': sidebarWidth + '%' } as React.CSSProperties}>
       <Sidebar
@@ -451,6 +457,10 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
               <div className="graph-head">
                 <div className="graph-controls">
                   <strong>Commit graph</strong>
+                  <button className="bulk" onClick={() => {
+                    void rpc('findCommit', { root }).then(match => { if (match) reveal(match); })
+                      .catch(error => setFailure(error.message));
+                  }}>Find commit…</button>
                   <select aria-label="Commit sort order" title="Commit sort order" value={order} onChange={event => {
                     scrollTop.current = 0;
                     revealOnLoad.current = historyTarget;
@@ -553,7 +563,12 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
             )}
           </>
         )}
-        <div className="details">
+        <div className="details" {...(!local && { role: 'tabpanel', id: 'commit-panel', 'aria-labelledby': tabId(inspector) })}>
+          {!local && inspector !== 'Changes' ? (
+            !selected ? <p className="empty">Select a commit.</p>
+            : inspector === 'Commit' ? <CommitMetadata root={root} commit={selected} reveal={reveal} copy={copy} />
+            : <SnapshotBrowser key={selected.hash} root={root} hash={selected.hash} width={width} divider={fileDivider} />
+          ) : <>
           <div className="files" style={{ width: width + '%' }}>
             {filesError ? (
               <p role="alert">{filesError}</p>
@@ -577,21 +592,16 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
               group('Changed files', entries)
             )}
           </div>
-          <Split
-            vertical
-            value={width}
-            set={(n) => {
-              setWidth(n);
-              remember({ width: n });
-            }}
-          />
+          {fileDivider}
           <Diff
             key={[root, local ? 'local' : selected?.hash, file && fileKey(file)].join('|')}
             change={file}
             patch={file?.group === 'conflict' ? 'Resolve this conflict in the editor.' : patch?.value}
             error={patch?.error}
           />
+          </>}
         </div>
+        {!local && <InspectorTabs active={inspector} select={setInspector} />}
         {local && (
           <CommitComposer
             root={root}

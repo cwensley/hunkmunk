@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { CommitDetails, SnapshotEntry, SnapshotPreview } from '../src/types';
 import type { Change, Commit, HistoryOrder, HistoryPage, LocalBranchStatus, Operation, RepositoryInfo, SidebarChange, SidebarLayout, Submodule, Worktree } from '../src/types';
 
 type Root = { root: string };
@@ -14,6 +15,10 @@ type Methods = {
   setHistoryOrder: [Root & { order: HistoryOrder }, void];
   selectRepository: [Root, void];
   recentHistory: [Root, Commit[]];
+  findCommit: [Root, string | null];
+  commitDetails: [Root & { hash: string }, CommitDetails];
+  snapshotEntries: [Root & { hash: string; path: string }, SnapshotEntry[]];
+  snapshotPreview: [Root & { hash: string; path: string }, SnapshotPreview];
   history: [Root & { limit: number; target?: string; offset?: number; order: HistoryOrder }, HistoryPage];
   status: [Root, Change[]];
   info: [Root, RepositoryInfo];
