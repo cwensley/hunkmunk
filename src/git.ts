@@ -73,8 +73,17 @@ async function historyOffset(root: string, target: string, limit: number, orderF
 
 // Only the newest stash is a ref. Supply the remaining reflog entries as
 // additional tips so Git orders and deduplicates them in the same history walk.
-export function stashHistoryTips(root: string): Promise<string> {
-  return git(root, ['stash', 'list', '--no-patch', '--no-notes', '--no-show-signature', '--no-color', '--format=%H']);
+export async function stashHistory(root: string) {
+  const output = await git(root, ['stash', 'list', '--no-patch', '--no-notes', '--no-show-signature', '--no-color', '--format=%H %P']);
+  const tips = new Set<string>();
+  const snapshots = new Set<string>();
+  for (const line of output.trim().split('\n')) {
+    if (!line) continue;
+    const [tip, , ...savedParents] = line.trimEnd().split(' ');
+    tips.add(tip);
+    for (const parent of savedParents) snapshots.add(parent);
+  }
+  return { tips, snapshots, revisions: Array.from(tips, tip => tip + '\n').join('') };
 }
 
 export async function lastCommitMessage(root: string): Promise<{ head: string; message: string }> {
@@ -87,15 +96,19 @@ export async function history(root: string, limit: number, target?: string, skip
   if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('Invalid history limit.');
   if (!Number.isSafeInteger(skip) || skip < 0) throw new Error('Invalid history offset.');
   const orderFlag = order === 'topological' ? '--topo-order' : '--date-order';
-  const stashTips = await stashHistoryTips(root);
-  const offset = target ? await historyOffset(root, target, limit, orderFlag, stashTips) : skip;
+  const stashes = await stashHistory(root);
+  const offset = target ? await historyOffset(root, target, limit, orderFlag, stashes.revisions) : skip;
   // Branch labels come from the same ref snapshot as the sidebar. Keep Git's
   // other decorations here, including tags peeled to their target commit.
   const commits = await logRows(root, ['--skip=' + offset, '--all', '--stdin', orderFlag, '--decorate=short',
     '--decorate-refs-exclude=HEAD', '--decorate-refs-exclude=refs/stash', '--decorate-refs-exclude=refs/heads/*',
-    '--decorate-refs-exclude=refs/remotes/*'], limit + 1, true, stashTips);
+    '--decorate-refs-exclude=refs/remotes/*'], limit + 1, true, stashes.revisions);
   const hasMore = commits.length > limit;
   if (hasMore) commits.pop();
+  for (const commit of commits) {
+    if (stashes.tips.has(commit.hash)) commit.historyKind = 'stash';
+    else if (stashes.snapshots.has(commit.hash)) commit.historyKind = 'stashSnapshot';
+  }
   return { offset, commits, hasMore };
 }
 

@@ -5,7 +5,7 @@ import { CommitMetadata, InspectorTabs, SnapshotBrowser, tabId, type InspectorTa
 import { Diff } from './diff';
 import { PathTree } from './pathTree';
 import { useDiscardSelection } from './discardSelection';
-import { layout, type GraphRow } from './graph';
+import { layout, visibleHistory, type GraphRow } from './graph';
 import { graphBranchLabels, GraphRefs } from './graphRefs';
 import { describeBranches } from './branchStatus';
 import { historyLimit, useHistory } from './history';
@@ -23,7 +23,7 @@ function Graph({ row }: { row: GraphRow }) {
   return (
     <svg aria-hidden="true" height="30" width={laneWidth(row.laneCount)} className="lanes">
       {row.above.map((e, i) => (
-        <path key={'a' + i} d={'M' + x(e.from) + ' 0 V15'} stroke={tone(e.color)} />
+        <path key={'a' + i} d={`M${x(e.from)} 0 C${x(e.from)} 8 ${x(e.to)} 8 ${x(e.to)} 15`} stroke={tone(e.color)} />
       ))}
       {row.below.map((e, i) => (
         <path
@@ -255,7 +255,9 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
   const localEntries = amend
     ? status?.value && amendStaged?.value && [...amendStaged.value, ...status.value.filter(c => c.group !== 'staged')]
     : status?.value;
-  const commits = history?.page?.commits ?? (preview ? recent?.value : undefined);
+  const loaded = history?.page?.commits ?? (preview ? recent?.value : undefined);
+  const commits = useMemo(() => loaded && visibleHistory(loaded, branchesByCommit, historyTarget),
+    [loaded, branchesByCommit, historyTarget]);
   const selected = commits?.find((c) => c.hash === hash) ?? commits?.[0];
   const inspectedStash = !local && selected ? stashesByHash.get(selected.hash) : undefined;
   const untrackedParent = inspectedStash ? selected?.parents[2] : undefined;
@@ -314,10 +316,10 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
   const count = commits?.length ?? 0;
   const nearEnd = viewport.top + viewport.height >= (count - 20) * 30;
   useEffect(() => {
-    if (!local && nearEnd && history?.page?.hasMore && count < historyLimit && !history.loadingMore && !history.error) {
+    if (!local && nearEnd && history?.page?.hasMore && history.page.commits.length < historyLimit && !history.loadingMore && !history.error) {
       loadMore();
     }
-  }, [local, nearEnd, history, count, loadMore]);
+  }, [local, nearEnd, history, loadMore]);
 
   async function run<T,>(label: string, task: () => Promise<T>) {
     if (locked.current) throw new Error('Another operation is running.');
@@ -573,8 +575,8 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
                 )}
                 {history?.error && <p role="alert">{history.error}</p>}
                 {history?.loadingMore && <p className="empty" role="status">Loading older commits…</p>}
-                {history?.page?.hasMore && count === historyLimit && (
-                  <p className="empty">Showing 10,000 commits.</p>
+                {history?.page?.hasMore && history.page.commits.length === historyLimit && (
+                  <p className="empty">Showing {count.toLocaleString()} commits.</p>
                 )}
               </div>
             </section>

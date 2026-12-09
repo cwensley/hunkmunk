@@ -69,7 +69,7 @@ With multiple branches selected, right-click any selected branch or **Local bran
 
 To fast-forward one eligible local branch, right-click it and choose **Fast-forward to** followed by its upstream name. Your current checkout stays in place.
 
-Expand **Stashes** to see Git’s stash list, newest first. Click a stash to jump to its graph row and open **Changes**. Select a changed file to see its diff, including any untracked files saved in the stash. The **Commit** and **File Tree** tabs work for stashes too. To create a stash, click **+** beside **Stashes** or **New stash…** in the **Local Changes** toolbar. Enter an optional name and press **Enter** to save staged, unstaged, and untracked files in this worktree.
+Expand **Stashes** to see Git’s stash list, newest first. Each stash appears on a side branch that joins the commit it was saved from. Click a stash to jump to its graph row and open **Changes**. Select a changed file to see its diff, including any untracked files saved in the stash. The **Commit** and **File Tree** tabs work for stashes too. To create a stash, click **+** beside **Stashes** or **New stash…** in the **Local Changes** toolbar. Enter an optional name and press **Enter** to save staged, unstaged, and untracked files in this worktree.
 
 Right-click a stash to **Apply** it and keep the entry, or **Pop** it to remove the entry after its changes have been restored. Both actions restore the saved staging state. A conflict keeps the stash available. **Rename stash…** moves the renamed entry to the top of Git’s list. **Delete stash…** asks for confirmation before dropping it. Linked worktrees share the list and apply entries to their own working files.
 

@@ -432,6 +432,11 @@ test('history, targeted pages and search include older stashes and their saved f
     const all = (await history(root, 100, undefined, 0, order)).commits;
     for (const entry of [older, newer]) {
       assert.equal(all.filter(c => c.hash === entry.oid).length, 1);
+      const stash = all.find(c => c.hash === entry.oid)!;
+      assert.equal(stash.historyKind, 'stash');
+      for (const snapshot of stash.parents.slice(1)) {
+        assert.equal(all.find(c => c.hash === snapshot)?.historyKind, 'stashSnapshot');
+      }
       const window = await history(root, 1, entry.oid, 0, order);
       assert.equal(window.commits[0].hash, entry.oid);
       assert.equal(window.offset, all.findIndex(c => c.hash === entry.oid));

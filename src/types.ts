@@ -1,6 +1,7 @@
 export interface Commit {
   hash: string;
   parents: string[];
+  historyKind?: 'stash' | 'stashSnapshot';
   refs: string;
   author: string;
   date: string;
