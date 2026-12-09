@@ -13,7 +13,7 @@ import { graphBranchLabels, graphTagLabels, GraphRefs } from './graphRefs';
 import { describeBranches } from './branchStatus';
 import { historyLimit, useHistory } from './history';
 import { historyScrollTop } from './historyPages';
-import { preferences, remember, rpc, useQuery, type Methods } from './rpc';
+import { preferences, remember, rpc, useQuery, useRepositoryLoading, type Methods } from './rpc';
 import { Sidebar, Toolbar } from './sidebar';
 import { submoduleActions, type OpenSubmodule } from './submoduleActions';
 import { useMenu, ActionMenu, type Menus } from './menu';
@@ -826,6 +826,8 @@ function App() {
   const [chosen, choose] = useState<string>();
   const [chosenOrder, chooseOrder] = useState<HistoryOrder>();
   const [selectionError, setSelectionError] = useState('');
+  const [refreshRequested, setRefreshRequested] = useState(false);
+  const refreshClickPending = useRef(false);
   const refresh = () => {
     setRevision(n => n + 1);
     setWorktreeRevision(n => n + 1);
@@ -835,6 +837,7 @@ function App() {
   const roots = repos?.value?.roots ?? [];
   const preferred = chosen ?? repos?.value?.preferred;
   const root = preferred && roots.includes(preferred) ? preferred : roots[0];
+  const loading = useRepositoryLoading(root);
   useEffect(() => {
     const listener = ({ data }: MessageEvent) => {
       if (data?.event !== 'refresh') return;
@@ -849,6 +852,17 @@ function App() {
   }, [root]);
   const integration = useQuery('integrationState', root ? { root } : null, revision);
   const savedLayout = useQuery('repositoryLayout', root ? { root } : null, 0);
+  const refreshing = refreshRequested || loading || !repos || (!!root && !savedLayout);
+  function requestRefresh() {
+    if (refreshing || refreshClickPending.current) return;
+    refreshClickPending.current = true;
+    setRefreshRequested(true);
+    refresh();
+  }
+  useEffect(() => {
+    refreshClickPending.current = false;
+    setRefreshRequested(false);
+  }, [listRevision]);
   return (
     <>
       <header>
@@ -875,11 +889,15 @@ function App() {
             </select>
           ) : root && <span title={root}>{basename(root)}</span>}
         </div>
-        <HeaderStatus paused={integration?.value && (integration.value.kind === 'merge' ? 'Merge paused' : 'Rebase paused') || undefined} root={root} loading={!repos || (!!root && !savedLayout)} />
+        <HeaderStatus paused={integration?.value && (integration.value.kind === 'merge' ? 'Merge paused' : 'Rebase paused') || undefined} root={root} loading={refreshing} />
         <div className="header-actions">
-          <button className="bulk" onClick={() => void rpc('openOperationLog', {}).catch(error => setSelectionError(error.message))}>Operation log</button>
-          <button className="refresh" onClick={refresh}>
-            Refresh
+          <button className="header-icon" title="Operation log" aria-label="Operation log"
+            onClick={() => void rpc('openOperationLog', {}).catch(error => setSelectionError(error.message))}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h10v11H3zM5.5 5h5M5.5 8h5M5.5 11h3" /></svg>
+          </button>
+          <button className={'header-icon' + (refreshing ? ' refreshing' : '')} title={refreshing ? 'Refreshing…' : 'Refresh'}
+            aria-label={refreshing ? 'Refreshing' : 'Refresh'} aria-busy={refreshing} disabled={refreshing} onClick={requestRefresh}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 6a5.2 5.2 0 1 0 .2 3M13 2.5V6H9.5" /></svg>
           </button>
         </div>
       </header>

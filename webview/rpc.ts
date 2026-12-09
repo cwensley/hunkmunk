@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { QueryActivity } from './queryActivity';
 import type { RemoteWebsite } from '../src/types';
 import type { ConflictChoice, ConflictVersions, RebaseAction, IntegrationResult, IntegrationState } from '../src/types';
 import type { BatchBranchAction, CommitDetails, SelectedBranch, SnapshotEntry, SnapshotPreview, StashAction, StashEntry } from '../src/types';
@@ -93,14 +94,31 @@ window.addEventListener('message', ({ data }) => {
   pending.delete(data.id);
 });
 
-export function rpc<M extends keyof Methods>(method: M, params: Methods[M][0], operation?: string): Promise<Methods[M][1]> {
-  return new Promise((resolve, reject) => {
-    const id = ++sequence;
-    pending.set(id, (reply) =>
-      reply.error ? reject(new Error(reply.error)) : resolve(reply.result as Methods[M][1]),
-    );
-    vscode.postMessage({ id, method, params, operation });
-  });
+const queryActivity = new QueryActivity();
+const loadingMethods = new Set<keyof Methods>([
+  'repos', 'repositoryLayout', 'integrationState', 'info', 'remoteWebsites', 'status', 'submodules',
+  'worktrees', 'stashes', 'localBranchStatus', 'branchActivity', 'recentHistory', 'history', 'findCommit',
+  'files', 'diffPreview', 'diff', 'commitDetails', 'snapshotEntries', 'snapshotPreview', 'amendStaged',
+  'lastCommitMessage', 'conflictVersions',
+]);
+
+export function useRepositoryLoading(root?: string) {
+  return useSyncExternalStore(queryActivity.subscribe, () => queryActivity.count(root)) > 0;
+}
+
+export async function rpc<M extends keyof Methods>(method: M, params: Methods[M][0], operation?: string): Promise<Methods[M][1]> {
+  const finish = loadingMethods.has(method) ? queryActivity.begin('root' in params ? params.root : undefined) : undefined;
+  try {
+    return await new Promise<Methods[M][1]>((resolve, reject) => {
+      const id = ++sequence;
+      pending.set(id, (reply) =>
+        reply.error ? reject(new Error(reply.error)) : resolve(reply.result as Methods[M][1]),
+      );
+      vscode.postMessage({ id, method, params, operation });
+    });
+  } finally {
+    finish?.();
+  }
 }
 
 // Dragging a workbench divider resizes the webview without moving its tab.

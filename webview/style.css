@@ -80,6 +80,16 @@ header {
 }
 .header-actions { justify-content: end; }
 .header-actions button { white-space: nowrap; }
+.header-actions .header-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 5px;
+  border-radius: 3px;
+}
+.header-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
 .header-status {
   justify-content: center;
   max-width: 35vw;
@@ -130,8 +140,10 @@ header {
   animation: operation-spin 0.9s linear infinite;
 }
 @keyframes operation-spin { to { transform: rotate(360deg); } }
+.header-icon.refreshing svg { animation: operation-spin 1s linear infinite; }
 @media (prefers-reduced-motion: reduce) {
   .operation-spinner { animation: none; }
+  .header-icon.refreshing svg { animation: none; }
 }
 @media (max-width: 540px) {
   header { grid-template-columns: minmax(0, 1fr) auto; height: auto; padding-block: 6px; gap: 4px; }
@@ -793,7 +805,6 @@ time {
 .image-after { pointer-events: none; }
 .image-overlay-canvas { max-width: 100%; box-sizing: border-box; }
 .actual-size .image-overlay-canvas { max-width: none; }
-
 
 .diff-options {
   display: flex;
