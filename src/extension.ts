@@ -524,12 +524,14 @@ export function activate(context: vscode.ExtensionContext) {
           return vscode.env.clipboard.writeText(params.text);
         }
         case 'status': return git.status(root);
-        case 'files': return git.files(root, commitHash(params.hash), params.stash === true);
+        case 'files': return git.files(root, commitHash(params.hash), params.stash === true,
+          params.base === undefined ? undefined : commitHash(params.base));
         case 'diff': {
           const change = changeValue(params.change);
           const hash = change.group === 'commit' || (change.group === 'staged' && params.hash !== undefined)
             ? commitHash(params.hash) : undefined;
-          return git.diff(root, change, hash, params.untrackedParent === undefined ? undefined : commitHash(params.untrackedParent));
+          return git.diff(root, change, hash, params.untrackedParent === undefined ? undefined : commitHash(params.untrackedParent),
+            params.base === undefined ? undefined : commitHash(params.base));
         }
         case 'discard': {
           if (!Array.isArray(params.changes) || !params.changes.length) throw new Error('Select unstaged changes to discard.');

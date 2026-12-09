@@ -47,6 +47,8 @@ Scroll down in the commit graph to load older commits automatically. Click a loc
 
 Choose **Find commit…** above the graph to search across branches by full or partial SHA, author name or email, or text in the commit subject or body. Select a result to reveal it in the graph and inspect its changed files. Choose **Search for more matches…** to continue past the first 50 results.
 
+Click a branch or commit, then **⌘-click** (macOS) or **Ctrl-click** (Windows/Linux) a second branch or commit to compare them in **Changes**. The first selection is the base and the second is the target. The tree lists files that differ between their snapshots, and selecting a file shows its patch in that direction. Click a single revision to return to its own changes.
+
 The tabs at the bottom of History follow the selected commit. **Changes** shows its changed files and diffs. **Commit** shows the full message, SHA, author and committer with dates, and parent commits you can select in the graph. **File Tree** lets you browse all files at that revision, including unchanged files. Expand a folder and select a file to preview its committed contents.
 
 The graph defaults to **Date order**, using commit dates while keeping children above their parents. Choose **Topological order** in the graph header to keep parallel lines of development grouped together. Hunkmunk remembers the order for the workspace.

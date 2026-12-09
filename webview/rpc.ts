@@ -49,8 +49,8 @@ export type Methods = {
   createLocalBranch: [Root & { tip: string }, void];
   editLocalBranch: [Root & { action: 'rename' | 'delete'; branch: string; tip: string }, string[] | null];
   copy: [Root & { text: string }, void];
-  files: [Root & { hash: string; stash?: boolean }, Change[]];
-  diff: [Root & { change: Change; hash?: string; untrackedParent?: string }, string];
+  files: [Root & { hash: string; base?: string; stash?: boolean }, Change[]];
+  diff: [Root & { change: Change; hash?: string; base?: string; untrackedParent?: string }, string];
   discard: [Root & { changes: Change[] }, void];
   stage: [Root & { change?: Change | Change[]; amendHead?: string }, void];
   unstage: [Root & { change?: Change | Change[]; amendHead?: string }, void];

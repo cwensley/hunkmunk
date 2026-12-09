@@ -132,8 +132,7 @@ export function Sidebar({
   busy,
   execute,
   copy,
-  history,
-  selectedCommit,
+  selectedCommit, selectedRevisions, chooseRevision, chooseRevisions,
   initialLayout,
   saveLayout,
   editBranch,
@@ -162,21 +161,22 @@ export function Sidebar({
   saveLayout: (change: LayoutChange) => void;
   editBranch: (action: 'rename' | 'delete', branch: string, tip: string) => Promise<string[] | null>;
   applySelection: (action: BatchBranchAction, branches: SelectedBranch[]) => Promise<string[] | undefined>;
-  history: (hash: string) => void;
   selectedCommit?: string | null;
+  selectedRevisions: ReadonlySet<string>;
+  chooseRevision: (key: string, additive: boolean) => void;
+  chooseRevisions: (keys: string[]) => void;
   local: boolean;
   setLocal: (local: boolean) => void;
   changeCount: number;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [openNodes, setOpenNodes] = useState(() => new Set(initialLayout.expanded));
-  const [branchSelection, setBranchSelection] = useState<ReadonlySet<string>>(() => new Set());
   // Existing saved layouts predate Worktrees, so remember its collapsed state.
   const [search, setSearch] = useState({ query: '', limit: filterPageSize, collapsed: new Set<string>() });
   const { query, limit } = search;
   function changeFilter(text: string) {
     const next = text.trim().toLowerCase();
-    if (branchSelection.size) setBranchSelection(new Set());
+    if (selectedRevisions.size) chooseRevisions([]);
     startTransition(() => setSearch(previous => previous.query === next ? previous
       : { query: next, limit: filterPageSize, collapsed: new Set() }));
   }
@@ -201,7 +201,8 @@ export function Sidebar({
   const visibleModules = results?.submodules ?? modules?.value;
   const visibleStashes = results?.stashes ?? stashes?.value;
   const localNames = useMemo(() => new Set(info?.localBranches), [info]);
-  const selection = useMemo(() => new Set([...branchSelection].filter(name => localNames.has(name))), [branchSelection, localNames]);
+  const selection = useMemo(() => new Set([...selectedRevisions].filter(key => key.startsWith('refs/heads/'))
+    .map(key => key.slice('refs/heads/'.length))), [selectedRevisions]);
   const folderCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const name of selection) {
@@ -236,7 +237,7 @@ export function Sidebar({
     return [
       [...actionItems('fastForward', 'Fast-forward to upstream'), ...actionItems('push', 'Push to upstream')],
       [{ label: 'Copy selected branch names', run: () => copy([...selection].join('\n')) },
-        { label: 'Clear selection', run: () => setBranchSelection(new Set()) }],
+        { label: 'Clear selection', run: () => chooseRevisions([]) }],
       actionItems('delete', 'Delete local branches'),
     ];
   }
@@ -247,13 +248,13 @@ export function Sidebar({
       (!query || query === 'local branches' || name.toLowerCase().includes(query)));
     const selectionItems: MenuItem[] = [
       { label: `Select merged branches (${merged.length})`, disabled: !merged.length, run: () => {
-        setBranchSelection(new Set(merged));
+        chooseRevisions(merged.map(name => 'refs/heads/' + name));
         if (!nodeOpen('locals')) flipNode('locals');
       } },
     ];
     if (selection.size) selectionItems.push(
       { label: 'Copy selected branch names', run: () => copy([...selection].join('\n')) },
-      { label: 'Clear selection', run: () => setBranchSelection(new Set()) },
+      { label: 'Clear selection', run: () => chooseRevisions([]) },
     );
     const sorting = (Object.keys(branchOrders) as BranchOrder[]).map(key => ({
       label: branchOrders[key], heading: key === 'alphabetical' ? 'Sort branches' : undefined,
@@ -316,10 +317,11 @@ export function Sidebar({
     const current = !remote && branch === info?.branch;
     const state = !remote ? branchStates.get('refs/heads/' + branch) : undefined;
     const pinned = !remote && pins.has(branch);
-    const hash = info!.branchTips[(remote ? 'refs/remotes/' : 'refs/heads/') + ref];
-    const matchesCommit = hash === activeCommit;
-    const marked = !remote && selection.has(branch);
-    const reveal = () => history(hash);
+    const key = (remote ? 'refs/remotes/' : 'refs/heads/') + ref;
+    const hash = info!.branchTips[key];
+    const matchesCommit = selectedRevisions.size <= 1 && hash === activeCommit;
+    const marked = selectedRevisions.has(key);
+    const reveal = () => chooseRevision(key, false);
     const tracking = remote ? trackingBranches.get('refs/remotes/' + ref) ?? [] : [];
     const checkoutLocal = (name: string): MenuItem => ({
       label: 'Check out ' + name + (remote ? ' (tracks ' + ref + ')' : ''),
@@ -333,8 +335,8 @@ export function Sidebar({
       disabled: busy || (!!remote && localNames.has(branch)),
     };
     function menuItems(): MenuItem[][] {
-      if (marked && selection.size > 1) return selectionMenu();
-      if (!marked && selection.size) setBranchSelection(new Set());
+      if (!remote && marked && selection.size > 1) return selectionMenu();
+      if (!marked && selection.size) chooseRevisions([]);
 
       const inspect = [
         { label: 'Show commit in graph', run: reveal },
@@ -395,18 +397,11 @@ export function Sidebar({
       <button
         key={ref}
         className={'branch-row' + (current ? ' current' : '') + (matchesCommit ? ' selected' : '') + (marked ? ' marked-branch' : '')}
-        aria-pressed={!remote && selection.size ? marked : matchesCommit}
+        aria-pressed={marked || matchesCommit}
         title={[ref, state?.description, state?.missing].filter(Boolean).join('\n')}
-        {...menus.bindings(marked && selection.size > 1 ? selectionTitle : ref, menuItems)}
+        {...menus.bindings(!remote && marked && selection.size > 1 ? selectionTitle : ref, menuItems)}
         onClick={event => {
-          if (!remote && (event.metaKey || event.ctrlKey)) {
-            const next = new Set(selection);
-            if (marked) next.delete(branch); else next.add(branch);
-            setBranchSelection(next);
-          } else if (event.detail < 2) {
-            if (selection.size) setBranchSelection(new Set());
-            reveal();
-          }
+          if (event.detail < 2) chooseRevision(key, event.metaKey || event.ctrlKey);
         }}
         onDoubleClick={event => {
           if (busy || event.ctrlKey || event.metaKey) return;
@@ -492,7 +487,7 @@ export function Sidebar({
             {showHead && (
               <button className={'branch-row' + (head === activeCommit ? ' selected' : '')}
                 aria-pressed={head === activeCommit} title={'Show HEAD at ' + head}
-                onClick={() => history(head)}>
+                onClick={event => chooseRevision(head, event.metaKey || event.ctrlKey)}>
                 <span aria-hidden="true">●</span><span>HEAD</span><small>{head.slice(0, 8)}</small>
               </button>
             )}

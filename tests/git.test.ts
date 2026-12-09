@@ -347,3 +347,25 @@ test('reset validates the checkout and target before changing files, and accepts
   assert.equal(git('show', ':file'), 'base');
   assert.equal(readFileSync(join(root, 'file'), 'utf8'), 'keep');
 });
+
+test('comparison tree and patches use both selected snapshots in click order', async t => {
+  const { root, git, write } = repository(t);
+  write('common', 'original\n');
+  git('add', '.'); git('commit', '-qm', 'base');
+  git('switch', '-qc', 'left');
+  write('left only', 'left\n'); write('common', 'left version\n');
+  git('add', '.'); git('commit', '-qm', 'left');
+  const left = git('rev-parse', 'HEAD');
+  git('switch', '-qc', 'right', 'main');
+  write('right only', 'right\n'); write('common', 'right version\n');
+  git('add', '.'); git('commit', '-qm', 'right');
+  const right = git('rev-parse', 'HEAD');
+  write('common', 'working tree edit\n');
+  const forward = await files(root, right, false, left);
+  assert.deepEqual(forward.map(c => [c.path, c.status]), [['common', 'M'], ['left only', 'D'], ['right only', 'A']]);
+  assert.match(await diff(root, forward[0], right, undefined, left), /-left version\n\+right version/);
+  const reverse = await files(root, left, false, right);
+  assert.deepEqual(reverse.map(c => c.status), ['M', 'A', 'D']);
+  assert.match(await diff(root, reverse[0], left, undefined, right), /-right version\n\+left version/);
+  assert.deepEqual(await files(root, right, false, right), []);
+});

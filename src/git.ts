@@ -164,7 +164,8 @@ async function firstParent(root: string, hash: string): Promise<string | undefin
   return lineage[1];
 }
 
-async function comparison(root: string, hash: string): Promise<string[]> {
+async function comparison(root: string, hash: string, base?: string): Promise<string[]> {
+  if (base) return [base, hash];
   return [await firstParent(root, hash) ?? '--root', hash];
 }
 
@@ -173,10 +174,10 @@ async function amendBase(root: string, head: string): Promise<string> {
   return await firstParent(root, head) ?? createHash(head.length === 64 ? 'sha256' : 'sha1').update('tree 0\0').digest('hex');
 }
 
-export async function files(root: string, hash: string, stash = false): Promise<Change[]> {
-  const output = stash
+export async function files(root: string, hash: string, stash = false, base?: string): Promise<Change[]> {
+  const output = stash && !base
     ? await git(root, ['stash', 'show', '--include-untracked', '--no-color', '-M', '--name-status', '-z', hash])
-    : await git(root, ['diff-tree', '--no-commit-id', '-r', '-M', '--name-status', '-z', ...await comparison(root, hash), '--']);
+    : await git(root, ['diff-tree', '--no-commit-id', '-r', '-M', '--name-status', '-z', ...await comparison(root, hash, base), '--']);
   return parseNameStatus(output, 'commit');
 }
 
@@ -240,12 +241,12 @@ async function untrackedDiff(root: string, name: string): Promise<string> {
     ...(content.endsWith('\n') ? [] : ['\\ No newline at end of file'])].join('\n');
 }
 
-export async function diff(root: string, change: Change, hash?: string, untrackedParent?: string): Promise<string> {
+export async function diff(root: string, change: Change, hash?: string, untrackedParent?: string, baseHash?: string): Promise<string> {
   const names = changePaths(change);
   if (change.group === 'commit') {
     if (!hash) throw new Error('Select a commit.');
-    const revisions = await comparison(root, hash);
-    if (untrackedParent && await git(root, ['ls-tree', '-z', untrackedParent, '--', change.path])) {
+    const revisions = await comparison(root, hash, baseHash);
+    if (!baseHash && untrackedParent && await git(root, ['ls-tree', '-z', untrackedParent, '--', change.path])) {
       revisions[1] = untrackedParent;
     }
     return git(root, ['diff-tree', '--no-commit-id', '-r', '-p', ...diffOptions, ...revisions, '--', ...names], diffLimit);

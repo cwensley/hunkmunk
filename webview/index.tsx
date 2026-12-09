@@ -217,10 +217,11 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   function saveLayout(change: LayoutChange) {
     void rpc('saveLayout', { root, ...change }).catch(error => setFailure(error.message));
   }
+  const [revisionKeys, setRevisionKeys] = useState<string[]>([]);
   const [local, setLocalView] = useState(false);
   const integrating = !!integration?.value;
   useEffect(() => {
-    if (integrating) { setLocalView(true); setAmend(null); }
+    if (integrating) { setRevisionKeys([]); setLocalView(true); setAmend(null); }
   }, [integrating]);
   const stashes = useQuery('stashes', { root }, revision);
   const stashesByHash = useMemo(() => {
@@ -231,6 +232,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   const [amend, setAmend] = useState<AmendSession | null>(null);
   function setLocal(enabled: boolean) {
     setLocalView(enabled);
+    if (enabled) setRevisionKeys([]);
     if (!enabled) setAmend(null);
   }
   function toggleAmend(enabled: boolean) {
@@ -276,10 +278,21 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   const commits = useMemo(() => loaded && visibleHistory(loaded, branchesByCommit, historyTarget),
     [loaded, branchesByCommit, historyTarget]);
   const selected = commits?.find((c) => c.hash === hash) ?? commits?.[0];
-  const inspectedStash = !local && selected ? stashesByHash.get(selected.hash) : undefined;
+  // Branch names stay distinct even when they point at the same commit.
+  const tips = info?.value?.branchTips;
+  const revisions = useMemo(() => revisionKeys.flatMap(key => {
+    const oid = key.startsWith('refs/') ? tips?.[key] : key;
+    return oid ? [{ key, oid, label: key.startsWith('refs/') ? key.replace(/^refs\/(heads|remotes)\//, '') : oid.slice(0, 10) }] : [];
+  }), [revisionKeys, tips]);
+  const pair = !local && revisions.length === 2 ? revisions : undefined;
+  const selectedOids = useMemo(() => new Set(revisions.map(r => r.oid)), [revisions]);
+  const selectedKeys = useMemo(() => new Set(revisions.map(r => r.key)), [revisions]);
+  const base = pair?.[0].oid;
+  const tip = pair?.[1].oid ?? selected?.hash;
+  const inspectedStash = !local && !pair && selected ? stashesByHash.get(selected.hash) : undefined;
   const untrackedParent = inspectedStash ? selected?.parents[2] : undefined;
-  const files = useQuery('files', !local && inspector === 'Changes' && selected
-    ? { root, hash: selected.hash, stash: !!inspectedStash } : null, revision);
+  const files = useQuery('files', !local && inspector === 'Changes' && tip
+    ? { root, hash: tip, base, stash: !!inspectedStash } : null, revision);
   const entries = local ? localEntries : files?.value;
   const filesError = local ? status?.error || amend?.error || amendStaged?.error : files?.error;
   const file = entries?.find(c => fileKey(c) === (local ? localFile : histFile))
@@ -287,7 +300,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   const patch = useQuery(
     'diff',
     file && file.group !== 'conflict'
-      ? { root, change: file, hash: local ? (file.group === 'staged' ? amendHead : undefined) : selected?.hash, untrackedParent }
+      ? { root, change: file, hash: local ? (file.group === 'staged' ? amendHead : undefined) : tip, base, untrackedParent }
       : null,
     local ? worktreeRevision : revision,
   );
@@ -415,7 +428,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   };
   const group = (title: string, items: Change[], action?: 'stage' | 'unstage') => (
     <FileGroup
-      key={local ? title : selected?.hash}
+      key={local ? title : [base, tip].join('|')}
       menus={menus}
       copy={copy}
       title={title}
@@ -433,11 +446,28 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
       onSelect={(item) => (local ? setLocalFile : setHistFile)(fileKey(item))}
     />
   );
-  function pickCommit(c: Commit) {
-    revealOnLoad.current = preview ? c.hash : undefined;
-    setHash(c.hash);
+  function chooseRevisions(keys: string[], scroll = true) {
+    setRevisionKeys(keys);
     setHistFile('');
+    const key = keys.at(-1);
+    if (!key) return;
+    const oid = key.startsWith('refs/') ? tips?.[key] : key;
+    if (!oid) return;
+    if (keys.length === 2) setInspector('Changes');
+    if (scroll) revealInGraph(oid);
+    else {
+      revealOnLoad.current = preview ? oid : undefined;
+      setHash(oid);
+    }
   }
+  function chooseRevision(key: string, additive: boolean, scroll = true) {
+    const keys = revisions.map(r => r.key);
+    chooseRevisions(!additive ? [key] : selectedKeys.has(key) ? keys.filter(k => k !== key) : [...keys, key], scroll);
+  }
+  function pickCommit(c: Commit, additive = false) {
+    chooseRevision(c.hash, additive, additive && selectedKeys.has(c.hash) && revisions.length > 1);
+  }
+  function reveal(oid: string) { chooseRevisions([oid]); }
   const detail =
     selected &&
     selected.hash.slice(0, 8) +
@@ -445,7 +475,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
       (selected.parents[0]
         ? (selected.parents.length > 1 ? 'first parent ' : 'parent ') + selected.parents[0].slice(0, 8)
         : 'root commit · empty tree');
-  function reveal(tip: string) {
+  function revealInGraph(tip: string) {
     setLocal(false);
     setHash(tip);
     setHistFile('');
@@ -498,7 +528,9 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
           return result?.pins;
         }}
         selectedCommit={local ? info?.value?.head : selectedHash}
-        history={reveal}
+        selectedRevisions={selectedKeys}
+        chooseRevision={chooseRevision}
+        chooseRevisions={chooseRevisions}
         local={local}
         setLocal={setLocal}
         changeCount={changeCount}
@@ -548,7 +580,8 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
                   <select aria-label="Commit sort order" title="Commit sort order" value={order} onChange={event => {
                     scrollTop.current = 0;
                     revealOnLoad.current = historyTarget;
-                    setHash(historyTarget ?? '');
+                    if (!revisionKeys.length) setHash(historyTarget ?? '');
+                    else revealOnLoad.current = revisions.at(-1)?.oid;
                     setOrder(event.currentTarget.value === 'topological' ? 'topological' : 'date');
                   }}>
                     <option value="date">Date order</option>
@@ -557,6 +590,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
                   {preview && <small>First-parent history · Loading all refs…</small>} {historyTarget && <button className="bulk" onClick={() => {
                   revealOnLoad.current = undefined;
                   scrollTop.current = 0;
+                  setRevisionKeys([]);
                   setHash('');
                   setHistoryTarget(undefined);
                 }}>Back to latest</button>}
@@ -589,16 +623,17 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
                     {commits.slice(first, last).map((c, index) => {
                       const i = index + first;
                       const stash = stashesByHash.get(c.hash);
+                      const marked = revisions.length > 1 ? selectedOids.has(c.hash) : selected?.hash === c.hash;
                       return (
                         <button
                           key={c.hash}
-                          className={'commit ' + (selected?.hash === c.hash ? 'selected' : '')}
-                          aria-pressed={selected?.hash === c.hash}
+                          className={'commit ' + (marked ? 'selected' : '')}
+                          aria-pressed={marked}
                           {...menus.bindings(c.hash.slice(0, 8), [[{ label: 'Inspect commit', run: () => pickCommit(c) }], integrationItems(c.hash), [
                             { label: 'Copy commit hash', run: () => copy(c.hash) },
                             { label: 'Copy commit subject', run: () => copy(c.subject) },
                           ]])}
-                          onClick={() => pickCommit(c)}
+                          onClick={event => pickCommit(c, event.ctrlKey || event.metaKey)}
                           onKeyDown={(e) => {
                             const offset = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
                             if (!offset || !commits[i + offset]) return;
@@ -640,7 +675,11 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
                 remember({ height: n });
               }}
             />
-            {selected && (
+            {pair ? (
+              <div className="detail-title" title={pair.map(r => r.oid).join(' → ')}>
+                <strong>Comparing {pair[0].label} → {pair[1].label}</strong>
+              </div>
+            ) : selected && (
               <div className="detail-title">
                 <strong>{inspectedStash?.message || selected.subject}</strong>
                 <small>{detail}</small>
@@ -674,7 +713,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
                 {group('Staged changes', entries.filter(c => c.group === 'staged'), 'unstage')}
               </div>
             ) : (
-              group('Changed files', entries)
+              pair && !entries.length ? <p className="empty">No file differences between these revisions.</p> : group('Changed files', entries)
             )}
           </div>
           {fileDivider}
@@ -682,14 +721,17 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
             revision={worktreeRevision} busy={busy} resolve={(choice, token) => {
               void run('Resolving conflict…', 'resolveConflict', { root, path: file.path, choice, token }).catch(() => {});
             }} open={() => { void rpc('openConflictFile', { root, path: file.path }).catch(error => setFailure(error.message)); }} /> : <Diff
-            key={[root, local ? 'local' : selected?.hash, file && fileKey(file)].join('|')}
+            key={[root, base, local ? 'local' : tip, file && fileKey(file)].join('|')}
             change={file}
             patch={patch?.value}
             error={patch?.error}
           />}
           </>}
         </div>
-        {!local && <InspectorTabs active={inspector} select={setInspector} />}
+        {!local && <InspectorTabs active={inspector} select={tab => {
+          if (pair && tab !== 'Changes') chooseRevisions([pair[1].key]);
+          setInspector(tab);
+        }} />}
         {local && !integrating && (
           <CommitComposer
             root={root}
