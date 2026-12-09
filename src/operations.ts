@@ -1,5 +1,6 @@
-import { git, withRepositoryWrite } from './git';
-import type { LocalBranchStatus, Operation, RepositoryInfo } from './types';
+import { branchNameError, git, withRepositoryWrite } from './git';
+import { withAutoStash } from './autoStash';
+import type { LocalBranchStatus, Operation, RepositoryInfo, SelectedBranch } from './types';
 
 interface Tracking {
   remote: string;
@@ -48,6 +49,33 @@ export async function repositoryInfo(root: string): Promise<RepositoryInfo> {
   return (await readRefs(root)).info;
 }
 
+async function readBranchTracking(root: string, pattern: string) {
+  const refs = await git(root, ['for-each-ref',
+    '--format=%(refname)%00%(objectname)%00%(upstream)%00%(upstream:track,nobracket)%00%(if)%(worktreepath)%(then)occupied%(end)%00%(upstream:remotename)%00%(upstream:remoteref)', pattern]);
+  return refs.split('\n').filter(Boolean).map(line => {
+    const [ref, tip, upstream, tracking, occupied, remote, remoteRef] = line.split('\0');
+    const checkedOut = occupied === 'occupied';
+    let upstreamState: LocalBranchStatus['upstreamState'] = 'none';
+    let counts: LocalBranchStatus['counts'];
+    let sync: LocalBranchStatus['sync'];
+    if (upstream) {
+      // An empty tracking field with a configured upstream means the tips agree.
+      const match = /^(?:ahead (\d+))?(?:, )?(?:behind (\d+))?$/.exec(tracking);
+      if (match) {
+        const ahead = Number(match[1] ?? 0);
+        const behind = Number(match[2] ?? 0);
+        counts = { ahead, behind };
+        upstreamState = ahead ? 'unmerged' : 'contains';
+        if (behind && !ahead && !checkedOut) sync = 'fastForward';
+        if (ahead && !behind && remote && remote !== '.' && remoteRef.startsWith('refs/heads/')) sync = 'push';
+      } else {
+        upstreamState = tracking === 'gone' ? 'missing' : 'unknown';
+      }
+    }
+    return { ref, tip, upstream, upstreamState, counts, checkedOut, remote, remoteRef, sync };
+  });
+}
+
 export async function localBranchStatus(root: string, head: string | null, ref = 'refs/heads/'): Promise<Record<string, LocalBranchStatus>> {
   const walks = new Map<string, Promise<Set<string>>>();
   function mergedTips(tip: string) {
@@ -61,7 +89,7 @@ export async function localBranchStatus(root: string, head: string | null, ref =
   }
   const [mergedIntoHead, refs, remoteNames, remoteHeads] = await Promise.all([
     head ? mergedTips(head) : new Set<string>(),
-    git(root, ['for-each-ref', '--format=%(refname)%00%(objectname)%00%(upstream)%00%(upstream:trackshort)%00%(if)%(worktreepath)%(then)occupied%(end)%00%(upstream:remotename)', ref]),
+    readBranchTracking(root, ref),
     git(root, ['remote']),
     git(root, ['for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)', 'refs/remotes/**/HEAD']),
   ]);
@@ -76,23 +104,34 @@ export async function localBranchStatus(root: string, head: string | null, ref =
     }
   }
   const result: Record<string, LocalBranchStatus> = Object.create(null);
-  for (const line of refs.split('\n').filter(Boolean)) {
-    const [ref, tip, upstream, tracking, occupied, trackingRemote] = line.split('\0');
-    let upstreamState: LocalBranchStatus['upstreamState'] = 'none';
-    if (upstream) {
-      switch (tracking) {
-        case '=': case '<': upstreamState = 'contains'; break;
-        case '>': case '<>': upstreamState = 'unmerged'; break;
-        case '': upstreamState = 'missing'; break;
-        default: upstreamState = 'unknown';
-      }
-    }
+  for (const { ref, tip, upstream, upstreamState, counts, checkedOut, remote: trackingRemote, sync } of refs) {
     const remote = trackingRemote && trackingRemote !== '.' ? trackingRemote : fallback;
     const target = remote ? defaults.get(remote) : undefined;
-    result[ref] = { tip, upstream, upstreamState, mergedIntoHead: mergedIntoHead.has(tip), checkedOut: occupied === 'occupied',
+    result[ref] = { tip, upstream, upstreamState, counts, sync, mergedIntoHead: mergedIntoHead.has(tip), checkedOut,
       mergedIntoRemoteDefault: target && (await mergedTips(target.tip)).has(tip) ? target.name : undefined };
   }
   return result;
+}
+
+export function syncSelectedBranch(root: string, action: 'fastForward' | 'push', branch: SelectedBranch): Promise<void> {
+  return withRepositoryWrite(root, async () => {
+    const ref = 'refs/heads/' + branch.name;
+    const state = (await readBranchTracking(root, ref)).find(row => row.ref === ref);
+    if (!state || state.tip !== branch.tip || state.upstream !== branch.upstream || state.sync !== action) {
+      throw new Error('The branch or its upstream changed. Refresh the selection and try again.');
+    }
+    if (action === 'fastForward') {
+      // Git checks ancestry and protects branches checked out in any worktree.
+      await git(root, ['fetch', '--no-write-fetch-head', '--no-tags', '--no-recurse-submodules', '--refmap=', '--', '.', state.upstream + ':' + ref]);
+    } else {
+      await pushRef(root, state.remote, branch.tip, state.remoteRef, false);
+    }
+  });
+}
+
+function pushRef(root: string, remote: string, source: string, destination: string, publish: boolean) {
+  return git(root, ['-c', `remote.${remote}.mirror=false`, 'push', '--no-follow-tags',
+    ...(publish ? ['--set-upstream'] : []), '--', remote, `${source}:${destination}`], undefined, 120_000);
 }
 
 export async function branchActivity(root: string, order: 'recent' | 'commit'): Promise<Record<string, number>> {
@@ -127,6 +166,14 @@ export async function branchDeletionStatus(root: string, branch: string, tip: st
   return state;
 }
 
+export function createLocalBranch(root: string, name: string, tip: string): Promise<void> {
+  return withRepositoryWrite(root, async () => {
+    const error = await branchNameError(root, name);
+    if (error) throw new Error(error);
+    await git(root, ['branch', '--', name, tip]);
+  });
+}
+
 export type BranchEdit = { kind: 'rename'; newName: string } | { kind: 'delete'; force?: boolean; confirmedRemoteDefault?: string };
 
 export function editLocalBranch(root: string, branch: string, tip: string, edit: BranchEdit): Promise<void> {
@@ -154,7 +201,7 @@ function knownRemote(info: RepositoryInfo, name: string): string {
   return name;
 }
 
-export function operate(root: string, op: Operation): Promise<void> {
+export function operate(root: string, op: Operation, autoStash = false): Promise<void> {
   return withRepositoryWrite(root, async () => {
     if (op.kind === 'commit' || op.kind === 'amend') {
       if (op.message !== undefined && (!op.message.trim() || op.message.includes('\0'))) throw new Error('Enter a commit message.');
@@ -170,6 +217,10 @@ export function operate(root: string, op: Operation): Promise<void> {
       return;
     }
     const network = (args: string[]) => git(root, args, undefined, 120_000);
+    async function updateCheckout(action: string, work: () => Promise<string>) {
+      if (autoStash) await withAutoStash(root, action, work);
+      else await work();
+    }
     if (op.kind === 'fetchAll') {
       await network(['fetch', '--all']);
       return;
@@ -182,13 +233,13 @@ export function operate(root: string, op: Operation): Promise<void> {
     if (op.kind === 'checkout') {
       if (op.remote === undefined) {
         if (!info.localBranches.includes(op.branch)) throw new Error('Select an existing local branch.');
-        await git(root, ['switch', '--no-guess', '--', op.branch]);
+        await updateCheckout('Switch branch', () => git(root, ['switch', '--no-guess', '--', op.branch]));
       } else {
         if (!info.remoteBranches.some(b => b.remote === op.remote && b.branch === op.branch)) {
           throw new Error('Select an existing remote branch.');
         }
         if (info.localBranches.includes(op.branch)) throw new Error(`Cannot create ${op.branch} to track ${op.remote}/${op.branch}: that local branch name is already in use.`);
-        await git(root, ['switch', '--track', '-c', op.branch, '--', `refs/remotes/${op.remote}/${op.branch}`]);
+        await updateCheckout('Switch branch', () => git(root, ['switch', '--track', '-c', op.branch, '--', `refs/remotes/${op.remote}/${op.branch}`]));
       }
       return;
     }
@@ -200,7 +251,7 @@ export function operate(root: string, op: Operation): Promise<void> {
         throw new Error('The checked-out branch changed. Refresh and choose Pull again.');
       }
       if (!tracking) throw new Error('This branch has no upstream. Configure an upstream before pulling.');
-      await network(['pull', '--ff-only', '--no-rebase', '--no-autostash', '--', tracking.remote, tracking.remoteRef]);
+      await updateCheckout('Pull', () => network(['pull', '--ff-only', '--no-rebase', '--no-autostash', '--', tracking.remote, tracking.remoteRef]));
       return;
     }
     if (!info.localBranches.includes(selected)) throw new Error('Select a local branch that has at least one commit.');
@@ -210,7 +261,6 @@ export function operate(root: string, op: Operation): Promise<void> {
     const remote = knownRemote(info, op.remote ?? tracking!.remote);
     const destination = tracking?.remoteRef ?? source;
     if (!destination.startsWith('refs/heads/')) throw new Error('Select an upstream branch before pushing.');
-    await network(['-c', `remote.${remote}.mirror=false`, 'push', '--no-follow-tags',
-      ...(tracking ? [] : ['--set-upstream']), '--', remote, `${source}:${destination}`]);
+    await pushRef(root, remote, source, destination, !tracking);
   });
 }

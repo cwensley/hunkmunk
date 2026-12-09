@@ -46,11 +46,11 @@ export function filterSidebar(tree: ReturnType<typeof buildBranchTree>, worktree
   const localPage = { remaining: limit, more: false };
   const remotePage = { remaining: limit, more: false };
   const localQuery = query === 'local branches' ? '' : query;
-  const pinned = matchingNodes(tree.pinned, localQuery, localPage);
+  const leading = matchingNodes(tree.leading, localQuery, localPage);
   const locals = matchingNodes(tree.locals, localQuery, localPage);
   const remotes = matchingNodes(tree.remotes, query === 'remotes' ? '' : query, remotePage);
   const wt = matchingEntries(worktrees, query === 'worktrees' ? '' : query, limit);
   const mods = matchingEntries(submodules, query === 'submodules' ? '' : query, limit);
-  return { pinned, locals, remotes, worktrees: wt.entries, submodules: mods.entries,
+  return { leading, locals, remotes, worktrees: wt.entries, submodules: mods.entries,
     more: localPage.more || remotePage.more || wt.more || mods.more };
 }

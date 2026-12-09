@@ -1,8 +1,8 @@
 import React, { startTransition, useMemo, useState } from 'react';
-import { branchOrders, type BranchOrder, type Operation, type RepositoryInfo, type SidebarChange, type SidebarLayout, type Submodule } from '../src/types';
+import { branchOrders, type BatchBranchAction, type BranchOrder, type Operation, type RepositoryInfo, type SelectedBranch, type SidebarChange, type SidebarLayout, type Submodule } from '../src/types';
 import { buildBranchTree, type BranchNode } from './branchTree';
 import { filterPageSize, filterSidebar, indexSubmodules, indexWorktrees } from './sidebarFilter';
-import { BranchStateIcon, MissingUpstream, type BranchStatus } from './branchStatus';
+import { BranchStateIcon, MissingUpstream, TrackingCounts, type BranchStatus } from './branchStatus';
 import { useQuery } from './rpc';
 import { PathTree } from './pathTree';
 import type { Menus, MenuItem } from './menu';
@@ -36,12 +36,13 @@ export function Toolbar({
 }: Actions & { root: string; refresh: () => void }) {
   const remotes = info?.remotes ?? [];
   const branch = info?.branch;
-  const fetchItems: MenuItem[] = remotes.map((remote) => ({
+  const remoteFetches: MenuItem[] = remotes.map((remote) => ({
     label: 'Fetch ' + remote,
     run: () => execute({ kind: 'fetch', remote }),
     disabled: busy,
   }));
-  if (remotes.length > 1) fetchItems.unshift(fetchAllAction(execute, busy));
+  const primaryFetch = remotes.length > 1 ? [fetchAllAction(execute, busy)] : remoteFetches;
+  const otherFetches = remotes.length > 1 ? remoteFetches : [];
   const pullItem = {
     label: 'Pull ' + (info?.upstream ?? 'upstream') + ' into ' + (branch ?? 'current branch'),
     run: () => branch && execute({ kind: 'pull', branch }),
@@ -61,31 +62,32 @@ export function Toolbar({
         disabled: busy || !branch,
       }));
   const context = [
-    ...fetchItems,
-    pullItem,
-    ...pushItems,
-    { label: 'Refresh repository', run: refresh },
-    { label: 'Copy repository path', run: () => copy(root) },
+    [...primaryFetch, pullItem, ...pushItems],
+    otherFetches,
+    [{ label: 'Refresh repository', run: refresh }, { label: 'Copy repository path', run: () => copy(root) }],
   ];
-  const button = (text: string, items: MenuItem[]) => (
-    <button
-      disabled={!items.length || items.every((i) => i.disabled)}
-      title={
-        !items.length
-          ? 'No configured remote'
-          : items.length === 1
-            ? items[0].label
-            : text + ' to select a remote'
-      }
-      onClick={(e) => {
-        if (items.length === 1) items[0].run();
-        else menus.show(e.currentTarget, text, items);
-      }}
-    >
-      {text}
-      {items.length > 1 ? ' ▾' : ''}
-    </button>
-  );
+  const button = (text: string, groups: MenuItem[][]) => {
+    const items = groups.flat();
+    return (
+      <button
+        disabled={!items.length || items.every((i) => i.disabled)}
+        title={
+          !items.length
+            ? 'No configured remote'
+            : items.length === 1
+              ? items[0].label
+              : text + ' to select a remote'
+        }
+        onClick={(e) => {
+          if (items.length === 1) items[0].run();
+          else menus.show(e.currentTarget, text, groups);
+        }}
+      >
+        {text}
+        {items.length > 1 ? ' ▾' : ''}
+      </button>
+    );
+  };
   return (
     <div
       className="repo-tools"
@@ -95,9 +97,9 @@ export function Toolbar({
     >
       <strong title={branch || 'Detached HEAD'}>{info ? branch || 'Detached HEAD' : 'Repository'}</strong>
       {info?.upstream && <span title="Tracking branch">{info.upstream}</span>}
-      {button('Fetch', fetchItems)}
-      {button('Pull', [pullItem])}
-      {button('Push', pushItems)}
+      {button('Fetch', [primaryFetch, otherFetches])}
+      {button('Pull', [[pullItem]])}
+      {button('Push', [pushItems])}
       <button
         title="Repository actions"
         aria-label="Repository actions"
@@ -111,6 +113,7 @@ export function Toolbar({
 }
 
 export function Sidebar({
+  createBranch,
   createWorktree,
   openWorktree,
   deleteWorktree,
@@ -130,11 +133,13 @@ export function Sidebar({
   initialLayout,
   saveLayout,
   editBranch,
+  applySelection,
   local,
   setLocal,
   changeCount,
 }: Actions & {
   root: string;
+  createBranch: (tip: string) => void;
   createWorktree: () => void;
   openWorktree: (path: string) => void;
   deleteWorktree: (path: string) => void;
@@ -146,6 +151,7 @@ export function Sidebar({
   initialLayout: SidebarLayout;
   saveLayout: (change: SidebarChange) => void;
   editBranch: (action: 'rename' | 'delete', branch: string, tip: string) => Promise<string[] | null>;
+  applySelection: (action: BatchBranchAction, branches: SelectedBranch[]) => Promise<string[] | undefined>;
   history: (hash: string) => void;
   selectedCommit?: string | null;
   local: boolean;
@@ -154,11 +160,13 @@ export function Sidebar({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [openNodes, setOpenNodes] = useState(() => new Set(initialLayout.expanded));
+  const [branchSelection, setBranchSelection] = useState<ReadonlySet<string>>(() => new Set());
   // Existing saved layouts predate Worktrees, so remember its collapsed state.
   const [search, setSearch] = useState({ query: '', limit: filterPageSize, collapsed: new Set<string>() });
   const { query, limit } = search;
   function changeFilter(text: string) {
     const next = text.trim().toLowerCase();
+    if (branchSelection.size) setBranchSelection(new Set());
     startTransition(() => setSearch(previous => previous.query === next ? previous
       : { query: next, limit: filterPageSize, collapsed: new Set() }));
   }
@@ -181,6 +189,70 @@ export function Sidebar({
   const visibleWorktrees = results?.worktrees ?? worktrees?.value;
   const visibleModules = results?.submodules ?? modules?.value;
   const localNames = useMemo(() => new Set(info?.localBranches), [info]);
+  const selection = useMemo(() => new Set([...branchSelection].filter(name => localNames.has(name))), [branchSelection, localNames]);
+  const folderCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const name of selection) {
+      if (name === info?.branch || pins.has(name)) continue;
+      for (let i = name.indexOf('/'); i >= 0; i = name.indexOf('/', i + 1)) {
+        const key = 'locals/' + name.slice(0, i);
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [selection, pins, info?.branch]);
+  const selectionTitle = `${selection.size} selected branches`;
+  function selectionMenu(): MenuItem[][] {
+    const targets: Record<BatchBranchAction, SelectedBranch[]> = { fastForward: [], push: [], delete: [] };
+    for (const name of selection) {
+      const state = branchStates.get('refs/heads/' + name)?.snapshot;
+      if (!state) continue;
+      const target = { name, tip: state.tip, upstream: state.upstream };
+      if (state.sync) targets[state.sync].push(target);
+      if (!state.checkedOut && name !== info?.branch) targets.delete.push(target);
+    }
+    function actionItems(action: BatchBranchAction, label: string): MenuItem[] {
+      const branches = targets[action];
+      if (!branches.length) return [];
+      const count = branches.length === selection.size ? branches.length : `${branches.length} of ${selection.size}`;
+      return [{ label: `${label} (${count})${action === 'delete' ? '…' : ''}`, disabled: busy, run: () => {
+        void applySelection(action, branches).then(updated => {
+          if (updated) setPins(new Set(updated));
+        }).catch(() => {}); // The repository view displays errors.
+      } }];
+    }
+    return [
+      [...actionItems('fastForward', 'Fast-forward to upstream'), ...actionItems('push', 'Push to upstream')],
+      [{ label: 'Copy selected branch names', run: () => copy([...selection].join('\n')) },
+        { label: 'Clear selection', run: () => setBranchSelection(new Set()) }],
+      actionItems('delete', 'Delete local branches'),
+    ];
+  }
+  function localBranchMenu(): MenuItem[][] {
+    if (selection.size > 1) return selectionMenu();
+    const merged = (info?.localBranches ?? []).filter(name =>
+      branchStates.get('refs/heads/' + name)?.kind === 'merged' &&
+      (!query || query === 'local branches' || name.toLowerCase().includes(query)));
+    const selectionItems: MenuItem[] = [
+      { label: `Select merged branches (${merged.length})`, disabled: !merged.length, run: () => {
+        setBranchSelection(new Set(merged));
+        if (!nodeOpen('locals')) flipNode('locals');
+      } },
+    ];
+    if (selection.size) selectionItems.push(
+      { label: 'Copy selected branch names', run: () => copy([...selection].join('\n')) },
+      { label: 'Clear selection', run: () => setBranchSelection(new Set()) },
+    );
+    const sorting = (Object.keys(branchOrders) as BranchOrder[]).map(key => ({
+      label: branchOrders[key], heading: key === 'alphabetical' ? 'Sort branches' : undefined,
+      checked: order === key, run: () => { setOrder(key); saveLayout({ branchOrder: key }); },
+    }));
+    return [
+      [{ label: 'New branch…', disabled: busy || !info?.head, run: () => { if (info?.head) createBranch(info.head); } }],
+      selectionItems,
+      sorting,
+    ];
+  }
   function togglePin(branch: string) {
     const next = new Set(pins);
     if (next.has(branch)) next.delete(branch);
@@ -190,6 +262,9 @@ export function Sidebar({
   }
   function toggleNode(event: React.MouseEvent, key: string) {
     event.preventDefault();
+    flipNode(key);
+  }
+  function flipNode(key: string) {
     const next = new Set(query ? search.collapsed : openNodes);
     if (next.has(key)) next.delete(key);
     else next.add(key);
@@ -218,7 +293,7 @@ export function Sidebar({
   const activeCommit = selectedCommit ?? head;
   const showHead = head && (!tips.has(head) || (activeCommit && !tips.has(activeCommit))) &&
     (!query || 'head'.includes(query) || head.includes(query));
-  const showLocals = !query || !!(tree.pinned.length || tree.locals.length);
+  const showLocals = !query || !!(tree.leading.length || tree.locals.length);
   const showRemotes = !query || !!tree.remotes.length;
   const showWorktreeSection = !query || !worktrees?.value || !!visibleWorktrees?.length;
   const noMatches = query && info && worktrees?.value && modules?.value && !showWorktreeSection &&
@@ -230,6 +305,7 @@ export function Sidebar({
     const pinned = !remote && pins.has(branch);
     const hash = info!.branchTips[(remote ? 'refs/remotes/' : 'refs/heads/') + ref];
     const matchesCommit = hash === activeCommit;
+    const marked = !remote && selection.has(branch);
     const reveal = () => history(hash);
     const tracking = remote ? trackingBranches.get('refs/remotes/' + ref) ?? [] : [];
     const checkoutLocal = (name: string): MenuItem => ({
@@ -243,79 +319,83 @@ export function Sidebar({
       run: () => execute({ kind: 'checkout', branch, remote }),
       disabled: busy || (!!remote && localNames.has(branch)),
     };
-    function menuItems(): MenuItem[] {
-      const items: MenuItem[] = [
+    function menuItems(): MenuItem[][] {
+      if (marked && selection.size > 1) return selectionMenu();
+      if (!marked && selection.size) setBranchSelection(new Set());
+
+      const inspect = [
         { label: 'Show commit in graph', run: reveal },
         { label: 'Copy branch name', run: () => copy(ref) },
       ];
-      if (remote && info) {
-        for (const [index, localName] of tracking.entries()) {
-          const checkedOut = localName === info.branch;
-          items.push(
-            checkouts[index],
-            {
-              label: 'Push ' + localName + ' to ' + ref,
-              disabled: busy,
-              run: () => execute({ kind: 'push', branch: localName }),
-            },
-          );
-          if (checkedOut)
-            items.push({
-              label: 'Pull ' + ref + ' into ' + localName,
-              disabled: busy,
-              run: () => execute({ kind: 'pull', branch: localName }),
-            });
+      const sync: MenuItem[] = [];
+      if (remote) {
+        const switches = [...checkouts];
+        if (!tracking.includes(branch)) switches.push(createTracking);
+        const currentLocal = info?.branch;
+        const tracksCurrent = !!currentLocal && tracking.includes(currentLocal);
+        if (tracksCurrent) {
+          sync.push({ label: 'Pull ' + ref + ' into ' + currentLocal, disabled: busy,
+            run: () => execute({ kind: 'pull', branch: currentLocal }) });
         }
-        if (!tracking.includes(branch)) items.push(createTracking);
+        for (const localName of tracking) {
+          sync.push({ label: 'Push ' + localName + ' to ' + ref, disabled: busy,
+            run: () => execute({ kind: 'push', branch: localName }) });
+        }
+        return tracksCurrent ? [sync, switches, inspect] : [switches, sync, inspect];
+      }
+
+      const upstream = info && Object.hasOwn(info.localUpstreams, branch)
+        ? info.localUpstreams[branch].replace(/^refs\/(remotes|heads)\//, '') : null;
+      const snapshot = state?.snapshot;
+      if (snapshot?.sync === 'fastForward') {
+        const target = { name: branch, tip: snapshot.tip, upstream: snapshot.upstream };
+        sync.push({ label: 'Fast-forward to ' + upstream, disabled: busy,
+          run: () => { void applySelection('fastForward', [target]).catch(() => {}); } });
+      }
+      if (upstream) {
+        if (current) sync.push({ label: 'Pull ' + upstream + ' into ' + branch, disabled: busy,
+          run: () => execute({ kind: 'pull', branch }) });
+        sync.push({ label: 'Push ' + branch + ' to ' + upstream, disabled: busy,
+          run: () => execute({ kind: 'push', branch }) });
       } else {
-        items.unshift(checkouts[0]);
+        for (const destination of info?.remotes ?? []) {
+          sync.push({ label: 'Publish ' + branch + ' to ' + destination, disabled: busy,
+            run: () => execute({ kind: 'push', branch, remote: destination }) });
+        }
       }
-      if (!remote && info) {
-        items.push({ label: pinned ? 'Unpin branch' : 'Pin branch', disabled: busy, run: () => togglePin(branch) });
-        const upstream = Object.hasOwn(info.localUpstreams, branch)
-          ? info.localUpstreams[branch].replace(/^refs\/(remotes|heads)\//, '') : null;
-        if (current && upstream)
-          items.push({
-            label: 'Pull ' + upstream + ' into ' + branch,
-            run: () => execute({ kind: 'pull', branch }),
-            disabled: busy,
-          });
-        if (upstream)
-          items.push({
-            label: 'Push ' + branch + ' to ' + upstream,
-            run: () => execute({ kind: 'push', branch }),
-            disabled: busy,
-          });
-        else
-          for (const destination of info.remotes)
-            items.push({
-              label: 'Publish ' + branch + ' to ' + destination,
-              run: () => execute({ kind: 'push', branch, remote: destination }),
-              disabled: busy,
-            });
-        const edit = (action: 'rename' | 'delete') => {
-          void editBranch(action, branch, hash).then(updated => {
-            if (updated) setPins(new Set(updated));
-          }).catch(() => {}); // The repository view displays Git errors.
-        };
-        items.push(
-          { label: 'Rename branch…', run: () => edit('rename'), disabled: busy },
-          { label: 'Delete branch…', run: () => edit('delete'), disabled: busy || current || state?.kind === 'occupied' },
-        );
-      }
-      return items;
+      const edit = (action: 'rename' | 'delete') => {
+        void editBranch(action, branch, hash).then(updated => {
+          if (updated) setPins(new Set(updated));
+        }).catch(() => {}); // The repository view displays Git errors.
+      };
+      return [
+        current ? [...sync, ...checkouts] : [...checkouts, ...sync],
+        inspect,
+        [{ label: pinned ? 'Unpin branch' : 'Pin branch', disabled: busy, run: () => togglePin(branch) },
+          { label: 'Rename branch…', run: () => edit('rename'), disabled: busy }],
+        [{ label: 'Delete branch…', run: () => edit('delete'), disabled: busy || current || state?.kind === 'occupied' }],
+      ];
     }
     return (
       <button
         key={ref}
-        className={'branch-row' + (current ? ' current' : '') + (matchesCommit ? ' selected' : '')}
-        aria-pressed={matchesCommit}
+        className={'branch-row' + (current ? ' current' : '') + (matchesCommit ? ' selected' : '') + (marked ? ' marked-branch' : '')}
+        aria-pressed={!remote && selection.size ? marked : matchesCommit}
         title={[ref, state?.description, state?.missing].filter(Boolean).join('\n')}
-        {...menus.bindings(ref, menuItems)}
-        onClick={event => { if (event.detail < 2) reveal(); }}
+        {...menus.bindings(marked && selection.size > 1 ? selectionTitle : ref, menuItems)}
+        onClick={event => {
+          if (!remote && (event.metaKey || event.ctrlKey)) {
+            const next = new Set(selection);
+            if (marked) next.delete(branch); else next.add(branch);
+            setBranchSelection(next);
+          } else if (event.detail < 2) {
+            if (selection.size) setBranchSelection(new Set());
+            reveal();
+          }
+        }}
         onDoubleClick={event => {
-          if (busy) return;
-          if (checkouts.length > 1) menus.show(event.currentTarget, ref, checkouts);
+          if (busy || event.ctrlKey || event.metaKey) return;
+          if (checkouts.length > 1) menus.show(event.currentTarget, ref, [checkouts]);
           else if (!checkouts.length) createTracking.run();
           else if (!checkouts[0].disabled) checkouts[0].run();
         }}
@@ -323,6 +403,7 @@ export function Sidebar({
         {state ? <BranchStateIcon status={state} /> : <span aria-hidden="true">⑂</span>}
         <span className={state?.kind === 'unmerged' ? 'state-unmerged' : undefined}>{label}</span>
         <MissingUpstream message={state?.missing} />
+        {state && <TrackingCounts state={state.snapshot} />}
         {pinned && <small>Pinned</small>}
         {current && <small>HEAD</small>}
       </button>
@@ -334,7 +415,7 @@ export function Sidebar({
       const key = parentKey + '/' + node.label;
       return (
         <details key={key} open={nodeOpen(key)}>
-          <summary onClick={e => toggleNode(e, key)}>{node.label}</summary>
+          <summary onClick={e => toggleNode(e, key)}>{node.label}{folderCounts.has(key) && <small> · {folderCounts.get(key)} selected</small>}</summary>
           {nodeOpen(key) && <div className="tree-children">{renderBranches(node.children, key, remote)}</div>}
         </details>
       );
@@ -364,17 +445,8 @@ export function Sidebar({
               changeFilter('');
             }
           }} />
-        <label className="branch-sort">Sort branches
-          <select value={order} onChange={event => {
-            const branchOrder = event.currentTarget.value as BranchOrder;
-            setOrder(branchOrder);
-            saveLayout({ branchOrder });
-          }}>
-            {Object.entries(branchOrders).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </label>
         {showWorktreeSection && <details className="tree-section" open={showWorktrees}>
-          <summary {...menus.bindings('Worktrees', [{ label: 'Create Worktree…', run: createWorktree, disabled: busy }])}
+          <summary {...menus.bindings('Worktrees', [[{ label: 'Create Worktree…', run: createWorktree, disabled: busy }]])}
             onClick={e => toggleNode(e, 'worktrees:collapsed')}>Worktrees</summary>
           {showWorktrees && <div className="tree-children">
             {worktrees?.error ? <p role="alert">{worktrees.error}</p> : !worktrees?.value || !visibleWorktrees
@@ -384,8 +456,8 @@ export function Sidebar({
                 return <button key={entry.path} className={'worktree-row' + (entry.current ? ' current' : '')}
                   title={entry.path + '\n' + entry.revision + (entry.prunable ? '\nWorktree folder is unavailable' : '\nDouble-click to open in a new VS Code window')}
                   {...menus.bindings(entry.name, [
-                    { label: 'Open in New Window', disabled: entry.prunable, run: open },
-                    { label: 'Delete Worktree…', disabled: busy || entry.main || entry.current || entry.locked, run: () => deleteWorktree(entry.path) },
+                    [{ label: 'Open in New Window', disabled: entry.prunable, run: open }],
+                    [{ label: 'Delete Worktree…', disabled: busy || entry.main || entry.current || entry.locked, run: () => deleteWorktree(entry.path) }],
                   ])}
                   onDoubleClick={open} onClick={e => { if (e.detail === 0) open(); }}>
                   <span>{entry.name}</span>
@@ -410,10 +482,12 @@ export function Sidebar({
               </button>
             )}
             {showLocals && <details className="tree-section" open={nodeOpen('locals')}>
-              <summary onClick={e => toggleNode(e, 'locals')}>Local branches</summary>
+              <summary {...menus.bindings(selection.size > 1 ? selectionTitle : 'Local branches', localBranchMenu)} onClick={e => toggleNode(e, 'locals')}>
+                Local branches{selection.size > 0 && <small> · {selection.size} selected</small>}
+              </summary>
               <div className="tree-children">
                 {nodeOpen('locals') && <>
-                  {renderBranches(tree.pinned, 'locals')}
+                  {renderBranches(tree.leading, 'locals')}
                   {renderBranches(tree.locals, 'locals')}
                 </>}
                 {!info.localBranches.length && <p className="empty">No local branches</p>}
@@ -421,7 +495,7 @@ export function Sidebar({
             </details>}
             {showRemotes && <details className="tree-section" open={nodeOpen('remotes')}>
               <summary
-                {...menus.bindings('Remotes', [fetchAllAction(execute, busy || !info.remotes.length)])}
+                {...menus.bindings('Remotes', [[fetchAllAction(execute, busy || !info.remotes.length)]])}
                 onClick={e => toggleNode(e, 'remotes')}
               >Remotes</summary>
               <div className="tree-children">
@@ -429,7 +503,6 @@ export function Sidebar({
                   const key = 'remotes/' + encodeURIComponent(remote);
                   const items: MenuItem[] = [
                     { label: 'Fetch ' + remote, run: () => execute({ kind: 'fetch', remote }), disabled: busy },
-                    { label: 'Copy remote name', run: () => copy(remote) },
                   ];
                   if (info.branch && (!info.upstream || currentRemote === remote))
                     items.push({
@@ -447,7 +520,7 @@ export function Sidebar({
                     });
                   return (
                     <details key={remote} open={nodeOpen(key)}>
-                      <summary {...menus.bindings(remote, items)} onClick={e => toggleNode(e, key)}>{remote}</summary>
+                      <summary {...menus.bindings(remote, [items, [{ label: 'Copy remote name', run: () => copy(remote) }]])} onClick={e => toggleNode(e, key)}>{remote}</summary>
                       <div className="tree-children">
                         {nodeOpen(key) && renderBranches(children, key, remote)}
                         {!children.length && <small className="remote-empty">No remote branches</small>}

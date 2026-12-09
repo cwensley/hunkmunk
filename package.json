@@ -23,6 +23,17 @@
     }
   },
   "contributes": {
+    "configuration": {
+      "title": "Hunkmunk",
+      "properties": {
+        "hunkmunk.autoStash": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Temporarily stash staged, unstaged, and untracked changes when Hunkmunk switches branches or pulls, then reapply them with their staging state."
+        }
+      }
+    },
     "commands": [
       {
         "command": "hunkmunk.openRepository",

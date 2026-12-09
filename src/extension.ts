@@ -2,14 +2,15 @@ import * as vscode from 'vscode';
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import * as git from './git';
+import { applyBranchSelection } from './branchSelection';
 import { pickCommit } from './commitPicker';
 import { commitDetails, snapshotEntries, snapshotPreview } from './commitInspector';
 import { discard, formerSubmodulePaths, prepareDiscard } from './discard';
 import { Repositories } from './repositories';
 import { columns, PanelPlacement, type Layout } from './panelPlacement';
 import { isInside, moduleParent, openableSubmodule, submodules } from './submodules';
-import { availableWorktreeBranches, createWorktree, deleteWorktree, openableWorktree, worktreeBranchError, worktreeFolderError, worktreeForDeletion, worktrees } from './worktrees';
-import { branchActivity, branchDeletionStatus, editLocalBranch, localBranchStatus, operate, repositoryInfo, type BranchEdit } from './operations';
+import { availableWorktreeBranches, createWorktree, deleteWorktree, openableWorktree, worktreeFolderError, worktreeForDeletion, worktrees } from './worktrees';
+import { branchActivity, branchDeletionStatus, createLocalBranch, editLocalBranch, localBranchStatus, operate, repositoryInfo, type BranchEdit } from './operations';
 import { branchOrders, unmergedDeleteTarget, type BranchOrder, type Change, type Operation, type SidebarLayout } from './types';
 
 function historyOrder(value: unknown) {
@@ -28,7 +29,7 @@ async function promptForWorktree(root: string) {
   if (!choice) return;
   const branch = choice.branch ?? await vscode.window.showInputBox({
     title, prompt: 'Name of the new branch to create at HEAD',
-    validateInput: value => worktreeBranchError(root, value),
+    validateInput: value => git.branchNameError(root, value),
   });
   if (!branch) return;
   const name = path.basename(root) + '-' + branch.replace(/[\\/<>:"|?*]/g, '-');
@@ -287,7 +288,52 @@ export function activate(context: vscode.ExtensionContext) {
         }
         case 'lastCommitMessage': return git.lastCommitMessage(root);
         case 'amendStaged': return git.amendStaged(root, commitHash(params.head));
-        case 'operate': return operate(root, operationValue(params.op));
+        case 'operate': return operate(root, operationValue(params.op),
+          vscode.workspace.getConfiguration('hunkmunk', vscode.Uri.file(root)).get<boolean>('autoStash', false));
+        case 'selectedBranchAction': {
+          const action = params.action;
+          if ((action !== 'delete' && action !== 'fastForward' && action !== 'push') ||
+            !Array.isArray(params.branches) || !params.branches.length) throw new Error('Choose branches and a branch action.');
+          const names = new Set<string>();
+          const branches = params.branches.map((entry: unknown) => {
+            if (!record(entry) || typeof entry.name !== 'string' || !entry.name || entry.name.includes('\0') ||
+              names.has(entry.name) || typeof entry.upstream !== 'string') throw new Error('Choose distinct local branches.');
+            names.add(entry.name);
+            return { name: entry.name, tip: commitHash(entry.tip), upstream: entry.upstream };
+          });
+          const result = await applyBranchSelection(root, action, branches, async (lines, force) => {
+            const button = force ? 'Force Delete' : 'Delete';
+            const answer = await vscode.window.showWarningMessage(`Delete ${lines.length} local ${lines.length === 1 ? 'branch' : 'branches'}?`,
+              { modal: true, detail: lines.join('\n') + '\n\n' + root }, button);
+            return answer === button;
+          }, () => !closed && allowed.has(root) && vscode.workspace.isTrusted);
+          if (!result) return null;
+          let pins: string[] | undefined;
+          if (action === 'delete' && result.completed.length) {
+            const key = 'pinnedBranches:' + root;
+            const deleted = new Set(result.completed);
+            pins = context.workspaceState.get<string[]>(key, []).filter(name => !deleted.has(name));
+            await context.workspaceState.update(key, pins);
+          }
+          if (result.completed.length) refresh();
+          const error = result.errors.length
+            ? [`Completed ${result.completed.length} of ${branches.length} branches.`, ...result.errors].join('\n') : undefined;
+          return { pins, error };
+        }
+        case 'createLocalBranch': {
+          const tip = commitHash(params.tip);
+          const name = await vscode.window.showInputBox({
+            title: 'New local branch',
+            prompt: `Create a branch from HEAD at ${tip.slice(0, 10)}`,
+            placeHolder: 'Branch name',
+            validateInput: value => git.branchNameError(root, value),
+          });
+          if (name && !closed && allowed.has(root) && vscode.workspace.isTrusted) {
+            await createLocalBranch(root, name, tip);
+            refresh();
+          }
+          return;
+        }
         case 'editLocalBranch': {
           const branch = params.branch;
           if (typeof branch !== 'string' || !branch || branch.includes('\0')) throw new Error('Choose a local branch.');

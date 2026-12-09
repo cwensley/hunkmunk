@@ -6,6 +6,7 @@ export interface BranchStatus {
   kind: keyof typeof symbols;
   description: string;
   missing?: string;
+  snapshot?: LocalBranchStatus;
 }
 
 export function describeBranches(info?: RepositoryInfo, statuses?: Record<string, LocalBranchStatus>) {
@@ -51,7 +52,7 @@ export function describeBranches(info?: RepositoryInfo, statuses?: Record<string
       description += ` Fully merged into the fetched remote default branch ${state.mergedIntoRemoteDefault}.`;
     }
     const missing = state?.upstreamState === 'missing' ? `Missing upstream: ${upstream} (local tracking reference).` : undefined;
-    result.set(ref, { kind, description, missing });
+    result.set(ref, { kind, description, missing, snapshot: state });
   }
   return result;
 }
@@ -63,4 +64,16 @@ export function BranchStateIcon({ status }: { status: BranchStatus }) {
 
 export function MissingUpstream({ message }: { message?: string }) {
   return message ? <span className="missing-upstream" role="img" aria-label={message} title={message}>⚠︎</span> : null;
+}
+
+export function TrackingCounts({ state }: { state?: LocalBranchStatus }) {
+  if (!state?.counts) return null;
+  const { ahead, behind } = state.counts;
+  if (!ahead && !behind) return null;
+  const upstream = state.upstream.replace(/^refs\/(heads|remotes)\//, '');
+  const directions = [ahead && `${ahead} ahead`, behind && `${behind} behind`].filter(Boolean).join(', ');
+  const description = `${directions} compared with ${upstream}`;
+  return <small className="tracking-counts" role="img" aria-label={description} title={description}>
+    {[ahead && `↑${ahead}`, behind && `↓${behind}`].filter(Boolean).join(' ')}
+  </small>;
 }

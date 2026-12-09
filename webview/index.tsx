@@ -157,14 +157,13 @@ function FileGroup({
             data-change-node={onDiscard ? file.path : undefined}
             {...menus.bindings(file.path, () => {
               const module = submodules?.find(entry => entry.path === file.path);
-              return selection.menu(file.path, [
-                { label: 'Show diff', run: () => onSelect(file) },
-                ...(module ? [{ label: 'Open Submodule', run: () => openSubmodule(module.path), disabled: !module.initialized }] : []),
+              return selection.menu(file.path, [[
                 ...(action
                   ? [{ label: label + ' file', run: () => onAction(action, file), disabled: pending }]
                   : []),
-                { label: 'Copy file path', run: () => copy(file.path) },
-              ]);
+                { label: 'Show diff', run: () => onSelect(file) },
+                ...(module ? [{ label: 'Open Submodule', run: () => openSubmodule(module.path), disabled: !module.initialized }] : []),
+              ], [{ label: 'Copy file path', run: () => copy(file.path) }]]);
             })}
             aria-pressed={Boolean(isSelected(file))}
             aria-label={file.status + ' ' + file.path}
@@ -413,6 +412,7 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
     <div className="workspace" style={{ '--sidebar-width': sidebarWidth + '%' } as React.CSSProperties}>
       <Sidebar
         {...actions}
+        createBranch={tip => { void run('Creating branch…', () => rpc('createLocalBranch', { root, tip })).catch(() => {}); }}
         createWorktree={() => { void run('Creating worktree…', () => rpc('createWorktree', { root })).catch(() => {}); }}
         openWorktree={path => { void rpc('openWorktree', { root, path }).catch(error => setFailure(error.message)); }}
         deleteWorktree={path => { void run('Deleting worktree…', () => rpc('deleteWorktree', { root, path })).catch(() => {}); }}
@@ -426,6 +426,12 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
         saveLayout={saveSidebar}
         editBranch={(action, branch, tip) => run(action === 'rename' ? 'Renaming branch…' : 'Deleting branch…',
           () => rpc('editLocalBranch', { root, action, branch, tip }))}
+        applySelection={async (action, branches) => {
+          const labels = { fastForward: 'Fast-forwarding branches…', push: 'Pushing branches…', delete: 'Deleting branches…' };
+          const result = await run(labels[action], () => rpc('selectedBranchAction', { root, action, branches }));
+          if (result?.error) setFailure(result.error);
+          return result?.pins;
+        }}
         selectedCommit={local ? info?.value?.head : selectedHash}
         history={reveal}
         local={local}
@@ -509,11 +515,10 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
                           key={c.hash}
                           className={'commit ' + (selected?.hash === c.hash ? 'selected' : '')}
                           aria-pressed={selected?.hash === c.hash}
-                          {...menus.bindings(c.hash.slice(0, 8), [
-                            { label: 'Inspect commit', run: () => pickCommit(c) },
+                          {...menus.bindings(c.hash.slice(0, 8), [[{ label: 'Inspect commit', run: () => pickCommit(c) }], [
                             { label: 'Copy commit hash', run: () => copy(c.hash) },
                             { label: 'Copy commit subject', run: () => copy(c.subject) },
-                          ])}
+                          ]])}
                           onClick={() => pickCommit(c)}
                           onKeyDown={(e) => {
                             const offset = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;

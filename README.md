@@ -51,9 +51,23 @@ Local and remote branches appear beside their commit in the graph. When a local 
 
 Double-click a local branch to check it out. Double-click a branch under **Remotes** to switch to its local tracking branch, or create and check out a same-named tracking branch if it has none. If several local branches track it, choose one from the menu.
 
-Right-click a local branch and choose **Pin branch** to show its full name at the top of **Local branches**. Hunkmunk remembers pins for each repository in the workspace. Choose **Unpin branch** to return it to its usual place in the tree.
+To carry local edits across a Hunkmunk branch switch or pull, enable **Hunkmunk: Auto Stash** (`hunkmunk.autoStash`) in VS Code Settings. It defaults to off. Hunkmunk temporarily stashes staged edits, unstaged edits, and untracked files in the active repository, then reapplies them with their staging state. Each submodule has its own working tree and stash.
 
-Use **Sort branches** above the tree to choose alphabetical, reverse alphabetical, recently used, or latest commit order. **Recently used** follows this worktree’s Git checkout history, including switches made from the terminal. Remote branches inherit the most recent checkout of a local branch that tracks them. **Latest commit** uses the commit date at each branch tip. Folders and remotes follow their highest-ranked branch, and pinned branches stay at the top of **Local branches**. The sort preference is saved for the workspace.
+If the switch or pull fails, Hunkmunk still attempts to restore your edits. If reapplying conflicts, the error identifies the saved stash and whether the Git action completed. Check **Local Changes** for conflicts and inspect the saved edits with `git stash show -u -p <stash-hash>`.
+
+In **Local branches**, **↑3 ↓2** means the branch is three commits ahead of its upstream and two behind. Hover over the counts to see which upstream Git compared. Only nonzero counts appear. For remote upstreams, fetch to update the comparison.
+
+The checked-out branch appears first under **Local branches** with its full name and a **HEAD** label. Right-click a branch and choose **Pin branch** to keep it near the top when you switch branches. Hunkmunk remembers pins for each repository in the workspace. Choose **Unpin branch** to remove a pin.
+
+Right-click **Local branches** and use the **Sort branches** choices to set alphabetical, reverse alphabetical, recently used, or latest commit order. **Recently used** follows this worktree’s Git checkout history, including switches made from the terminal. Remote branches inherit the most recent checkout of a local branch that tracks them. **Latest commit** uses the commit date at each branch tip. Folders and remotes follow their highest-ranked branch. The sort preference is saved for the workspace.
+
+Choose **New branch…** from the same menu to create a local branch at the current commit. Double-click the new branch when you want to check it out.
+
+**Select merged branches** selects local branches marked ✓ under the current tree filter, including branches inside collapsed folders. The merge status accounts for the current checkout and the fetched remote default branch. Branches checked out in a worktree are excluded. Cmd-click (Ctrl-click on Windows/Linux) to add or remove individual branches.
+
+With multiple branches selected, right-click any selected branch or **Local branches**. Each action shows how many branches it applies to. **Fast-forward to upstream** advances branches that are behind their locally recorded upstream and free in every worktree. Fetch first to include the latest remote commits. **Push to upstream** pushes branches that are ahead of their configured remote branch. **Delete local branches** lists the branches for confirmation and flags any that need force deletion. **Copy selected branch names** copies one name per line.
+
+To fast-forward one eligible local branch, right-click it and choose **Fast-forward to** followed by its upstream name. Your current checkout stays in place.
 
 Type in **Filter tree…** to search worktrees, local and pinned branches, remotes and their branches, and submodule paths. Matching folders expand while you search. Press **Esc** in the field to clear it and restore your previous layout. For broad searches, choose **Show more matches** to see additional results.
 

@@ -116,14 +116,6 @@ nav,
 .tree-filter:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 .tree-filter::placeholder { color: var(--vscode-input-placeholderForeground); }
 .refs .more-matches { color: var(--vscode-textLink-foreground); }
-.branch-sort {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 0 6px 6px;
-}
-.branch-sort select { flex: 1; min-width: 0; max-width: 100%; }
 .tree-section > summary {
   font-size: 11px;
   text-transform: uppercase;
@@ -530,6 +522,13 @@ time {
   margin-left: auto;
   font-size: 10px;
 }
+.branch-row .tracking-counts {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.branch-row .tracking-counts ~ small {
+  margin-left: 0;
+}
 .tree-children {
   margin-inline-start: 12px;
 }
@@ -565,14 +564,20 @@ time {
   border-radius: 4px;
   box-shadow: 0 2px 8px var(--vscode-widget-shadow);
 }
-.menu-title {
+.menu-title, .menu-heading {
   font-size: 0.9em;
   color: var(--subtle);
   padding: 4px 8px;
   margin-bottom: 2px;
-  border-bottom: 1px solid var(--edge);
   overflow-wrap: anywhere;
 }
+.menu-title { border-bottom: 1px solid var(--edge); }
+.menu-separator {
+  border-top: 1px solid var(--vscode-menu-separatorBackground, var(--edge));
+  margin: 4px 3px;
+}
+.menu-check { display: inline-block; width: 1.5em; }
+.branch-row.marked-branch { box-shadow: inset 3px 0 var(--vscode-list-activeSelectionForeground, var(--vscode-focusBorder)); background: var(--vscode-list-inactiveSelectionBackground); }
 .action-menu button {
   display: block;
   width: 100%;

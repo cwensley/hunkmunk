@@ -68,10 +68,19 @@ export interface RepositoryInfo {
 export interface LocalBranchStatus {
   tip: string;
   upstream: string;
+  counts?: { ahead: number; behind: number };
+  sync?: 'fastForward' | 'push';
   upstreamState: 'none' | 'missing' | 'contains' | 'unmerged' | 'unknown';
   mergedIntoHead: boolean;
   mergedIntoRemoteDefault?: string; // Remote-tracking branch that contains this tip, e.g. origin/main.
   checkedOut: boolean;
+}
+
+export type BatchBranchAction = 'fastForward' | 'push' | 'delete';
+export interface SelectedBranch {
+  name: string;
+  tip: string;
+  upstream: string;
 }
 
 export function unmergedDeleteTarget(state: LocalBranchStatus): string | undefined {

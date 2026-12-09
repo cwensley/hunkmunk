@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CommitDetails, SnapshotEntry, SnapshotPreview } from '../src/types';
+import type { BatchBranchAction, CommitDetails, SelectedBranch, SnapshotEntry, SnapshotPreview } from '../src/types';
 import type { Change, Commit, HistoryOrder, HistoryPage, LocalBranchStatus, Operation, RepositoryInfo, SidebarChange, SidebarLayout, Submodule, Worktree } from '../src/types';
 
 type Root = { root: string };
@@ -29,6 +29,8 @@ type Methods = {
   sidebarLayout: [Root, SidebarLayout];
   saveSidebar: [Root & SidebarChange, void];
   operate: [Root & { op: Operation }, void];
+  selectedBranchAction: [Root & { action: BatchBranchAction; branches: SelectedBranch[] }, { pins?: string[]; error?: string } | null];
+  createLocalBranch: [Root & { tip: string }, void];
   editLocalBranch: [Root & { action: 'rename' | 'delete'; branch: string; tip: string }, string[] | null];
   copy: [Root & { text: string }, void];
   files: [Root & { hash: string }, Change[]];

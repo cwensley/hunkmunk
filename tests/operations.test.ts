@@ -1,12 +1,16 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { branchActivity, editLocalBranch, localBranchStatus, operate, repositoryInfo, branchDeletionStatus } from '../src/operations';
+import { branchActivity, createLocalBranch, editLocalBranch, localBranchStatus, operate, repositoryInfo, branchDeletionStatus } from '../src/operations';
 import { unmergedDeleteTarget } from '../src/types';
-import { history, lastCommitMessage, mutate } from '../src/git';
+import { applyBranchSelection } from '../src/branchSelection';
+import { withAutoStash } from '../src/autoStash';
+import { diff, files, history, lastCommitMessage, mutate } from '../src/git';
+import { snapshotEntries, snapshotPreview } from '../src/commitInspector';
+import { searchCommits } from '../src/commitSearch';
 import { graphBranchLabels } from '../webview/graphRefs';
 import { buildBranchTree } from '../webview/branchTree';
 import { describeBranches } from '../webview/branchStatus';
@@ -31,6 +35,81 @@ function setup(t: TestContext) {
   const write = (name: string, value: string) => writeFileSync(join(root, name), value);
   return { dir, git, root, bare, identity, write };
 }
+
+test('selected branches fast-forward and push only eligible tips to their own upstreams', async t => {
+  const { root, dir, bare, git, write } = setup(t);
+  git(root, 'commit', '--allow-empty', '-qm', 'base');
+  const base = git(root, 'rev-parse', 'HEAD');
+  git(root, 'push', '-q', 'origin', 'main', 'HEAD:to-push');
+  git(root, 'branch', '--set-upstream-to=origin/main', 'main');
+  git(root, 'commit', '--allow-empty', '-qm', 'next');
+  const tip = git(root, 'rev-parse', 'HEAD');
+  git(root, 'push', '-q', 'origin', 'main');
+  for (const name of ['topic/behind', 'stale', 'occupied']) {
+    git(root, 'branch', '--track', name, 'origin/main');
+    git(root, 'branch', '-f', name, base);
+  }
+  git(root, 'worktree', 'add', '-q', join(dir, 'other'), 'occupied');
+  git(root, 'branch', '--track', 'ahead', 'origin/to-push');
+  git(root, 'branch', '-f', 'ahead', tip);
+  git(root, 'branch', 'untracked');
+  git(root, 'switch', '-qc', 'diverged', base);
+  git(root, 'commit', '--allow-empty', '-qm', 'different');
+  git(root, 'commit', '--allow-empty', '-qm', 'another local commit');
+  git(root, 'branch', '--set-upstream-to=origin/main');
+  git(root, 'switch', '-q', 'main');
+  write('dirty', 'keep');
+  const states = await localBranchStatus(root, tip);
+  const selected = (name: string) => ({ name, ...states['refs/heads/' + name] });
+  assert.deepEqual(selected('topic/behind').counts, { ahead: 0, behind: 1 });
+  assert.deepEqual(selected('ahead').counts, { ahead: 1, behind: 0 });
+  assert.deepEqual(selected('diverged').counts, { ahead: 2, behind: 1 });
+  assert.deepEqual(selected('main').counts, { ahead: 0, behind: 0 });
+  assert.equal(selected('untracked').counts, undefined);
+  assert.equal(selected('topic/behind').sync, 'fastForward');
+  assert.equal(selected('ahead').sync, 'push');
+  for (const name of ['occupied', 'main', 'untracked', 'diverged']) assert.equal(selected(name).sync, undefined);
+  git(root, 'branch', '-f', 'stale', tip);
+  const sync = (action: 'fastForward' | 'push', names: string[]) =>
+    applyBranchSelection(root, action, names.map(selected), async () => assert.fail(), () => true);
+  const ff = await sync('fastForward', ['stale', 'topic/behind', 'occupied']);
+  assert.deepEqual(ff?.completed, ['topic/behind']);
+  assert.equal(ff?.errors.length, 2);
+  assert.equal(git(root, 'rev-parse', 'topic/behind'), tip);
+  assert.equal(git(root, 'rev-parse', 'occupied'), base);
+  assert.equal(git(root, 'branch', '--show-current'), 'main');
+  assert.equal(git(root, 'status', '--porcelain'), '?? dirty');
+  assert.deepEqual(await sync('push', ['ahead']), { completed: ['ahead'], errors: [] });
+  assert.equal(git(bare, 'rev-parse', 'refs/heads/to-push'), tip);
+  assert.equal(git(bare, 'branch', '--list', 'ahead'), '');
+});
+
+test('bulk deletion confirms names and unmerged tips together and keeps branches that subsequently move', async t => {
+  const { root, git } = setup(t);
+  git(root, 'commit', '--allow-empty', '-qm', 'base');
+  git(root, 'branch', 'merged');
+  git(root, 'branch', 'moved');
+  git(root, 'switch', '-qc', 'unique');
+  git(root, 'commit', '--allow-empty', '-qm', 'unique tip');
+  git(root, 'switch', '-q', 'main');
+  const branches = ['merged', 'moved', 'unique'].map(name => ({ name, tip: git(root, 'rev-parse', name), upstream: '' }));
+  const cancel = await applyBranchSelection(root, 'delete', branches, async (details, force) => {
+    assert.equal(force, true);
+    assert.deepEqual(details.slice(0, 2), ['merged', 'moved']);
+    assert.match(details[2], /unique.*unmerged.*commits may be lost/);
+    return false;
+  }, () => true);
+  assert.equal(cancel, null);
+  for (const { name, tip } of branches) assert.equal(git(root, 'rev-parse', name), tip);
+  const result = await applyBranchSelection(root, 'delete', branches, async () => {
+    git(root, 'branch', '-f', 'moved', 'unique');
+    return true;
+  }, () => true);
+  assert.deepEqual(result?.completed, ['merged', 'unique']);
+  assert.match(result!.errors[0], /moved.*tip changed/);
+  assert.equal(git(root, 'rev-parse', 'moved'), branches[2].tip);
+  assert.deepEqual((await repositoryInfo(root)).localBranches, ['main', 'moved']);
+});
 
 test('create worktrees on an existing branch or a new branch at the selected checkout', async t => {
   const { root, dir, git } = setup(t);
@@ -176,6 +255,19 @@ test('commit takes the staged snapshot and push publishes exactly one branch wit
   assert.equal((await repositoryInfo(root)).branch, 'other');
 });
 
+test('new local branch uses the chosen tip without switching or overwriting existing branches', async t => {
+  const { root, git } = setup(t);
+  git(root, 'commit', '-qm', 'base', '--allow-empty');
+  const base = git(root, 'rev-parse', 'HEAD');
+  git(root, 'commit', '-qm', 'next', '--allow-empty');
+  await createLocalBranch(root, 'topic/new', base);
+  assert.equal(git(root, 'rev-parse', 'refs/heads/topic/new'), base);
+  assert.equal(git(root, 'branch', '--show-current'), 'main');
+  await assert.rejects(createLocalBranch(root, 'topic/new', git(root, 'rev-parse', 'HEAD')), /already exists/);
+  await assert.rejects(createLocalBranch(root, '-option', base), /valid Git branch name/);
+  assert.equal(git(root, 'rev-parse', 'refs/heads/topic/new'), base);
+});
+
 test('local rename preserves tracking and safe delete protects checked-out and unmerged branches', async t => {
   const { root, bare, git, dir } = setup(t);
   git(root, 'commit', '--allow-empty', '-qm', 'base');
@@ -236,6 +328,53 @@ test('amend can reword HEAD or include staged changes and rejects a stale target
   assert.equal((await lastCommitMessage(root)).message, revised + '\n');
 });
 
+test('opt-in checkout auto-stash carries staged, unstaged, and untracked edits to a new tracking branch', async t => {
+  const { root, git, write } = setup(t);
+  const middle = '\nunchanged'.repeat(12) + '\n';
+  write('file', 'base' + middle + 'old\n');
+  git(root, 'add', 'file');
+  git(root, 'commit', '-qm', 'base');
+  git(root, 'switch', '-qc', 'source');
+  write('file', 'upstream' + middle + 'old\n');
+  git(root, 'commit', '-qam', 'remote edit');
+  git(root, 'push', '-q', 'origin', 'HEAD:refs/heads/topic');
+  git(root, 'switch', '-q', 'main');
+  write('earlier', 'existing stash');
+  git(root, 'stash', 'push', '-u', '-m', 'earlier stash');
+  const older = git(root, 'rev-parse', 'refs/stash');
+  write('file', 'base' + middle + 'staged\n');
+  git(root, 'add', 'file');
+  write('file', 'base' + middle + 'working\n');
+  write('new file', 'untracked');
+  const checkout = { kind: 'checkout', remote: 'origin', branch: 'topic' } as const;
+  await assert.rejects(operate(root, checkout), /overwritten|local changes/i);
+  await operate(root, checkout, true);
+  assert.equal(git(root, 'branch', '--show-current'), 'topic');
+  assert.equal(git(root, 'show', ':file'), 'upstream' + middle + 'staged');
+  assert.equal(readFileSync(join(root, 'file'), 'utf8'), 'upstream' + middle + 'working\n');
+  assert.equal(readFileSync(join(root, 'new file'), 'utf8'), 'untracked');
+  assert.equal(git(root, 'stash', 'list', '--format=%H'), older);
+});
+
+test('a checkout conflict retains the exact auto-stash and identifies the completed switch', async t => {
+  const { root, git, write } = setup(t);
+  write('file', 'base\n');
+  git(root, 'add', '.'); git(root, 'commit', '-qm', 'base');
+  git(root, 'switch', '-qc', 'topic');
+  write('file', 'topic\n'); git(root, 'commit', '-qam', 'topic');
+  git(root, 'switch', '-q', 'main');
+  write('file', 'my work\n');
+  await assert.rejects(operate(root, { kind: 'checkout', branch: 'topic' }, true), error => {
+    const oid = git(root, 'rev-parse', 'refs/stash');
+    assert.match(String(error), /Switch branch completed/);
+    assert.ok(String(error).includes(oid));
+    assert.equal(git(root, 'show', oid + ':file'), 'my work');
+    return true;
+  });
+  assert.equal(git(root, 'branch', '--show-current'), 'topic');
+  assert.match(git(root, 'status', '--porcelain'), /UU file/);
+});
+
 test('fetch exposes remote branches, checkout tracks one, and pull permits only fast forwards', async t => {
   const { root, bare, dir, git, identity, write } = setup(t);
   write('main', 'start');
@@ -254,14 +393,22 @@ test('fetch exposes remote branches, checkout tracks one, and pull permits only 
   writeFileSync(join(peer, 'topic'), 'updated');
   git(peer, 'commit', '-qam', 'fast forward'); git(peer, 'push', '-q');
   await assert.rejects(operate(root, { kind: 'pull', branch: 'main' }), /checked-out branch changed/);
-  await operate(root, { kind: 'pull', branch: 'topic' });
+  write('notes', 'staged');
+  git(root, 'add', 'notes');
+  write('notes', 'working');
+  await operate(root, { kind: 'pull', branch: 'topic' }, true);
+  assert.equal(git(root, 'show', ':notes'), 'staged');
+  assert.equal(readFileSync(join(root, 'notes'), 'utf8'), 'working');
   assert.equal(git(root, 'rev-parse', 'HEAD'), git(peer, 'rev-parse', 'HEAD'));
   write('local', 'separate');
   await mutate(root, 'stage'); await operate(root, { kind: 'commit', message: 'local divergence' });
   const local = git(root, 'rev-parse', 'HEAD');
   writeFileSync(join(peer, 'topic'), 'again');
   git(peer, 'commit', '-qam', 'remote divergence'); git(peer, 'push', '-q');
-  await assert.rejects(operate(root, { kind: 'pull' }), /fast.forward/i);
+  write('draft', 'keep after failed pull');
+  await assert.rejects(operate(root, { kind: 'pull' }, true), /fast.forward/i);
+  assert.equal(readFileSync(join(root, 'draft'), 'utf8'), 'keep after failed pull');
+  assert.equal(git(root, 'stash', 'list'), '');
   assert.equal(git(root, 'rev-parse', 'HEAD'), local);
   await assert.rejects(operate(root, { kind: 'push' }));
   assert.equal(git(bare, 'rev-parse', 'refs/heads/topic'), git(peer, 'rev-parse', 'HEAD'));
@@ -345,22 +492,23 @@ test('branch tree orders pins, nested branches and remotes by name, checkout his
   const pins = new Set(['alpha', 'main']);
   const alphabetical = buildBranchTree(info, pins, 'alphabetical');
   const reverse = buildBranchTree(info, pins, 'reverse');
-  assert.deepEqual(alphabetical.pinned.map(n => n.label), ['alpha', 'main']);
-  assert.deepEqual(reverse.pinned.map(n => n.label), ['main', 'alpha']);
-  assert.deepEqual(reverse.locals.map(n => n.label), ['zulu', 'feat']);
-  assert.deepEqual(reverse.locals[1].children?.map(n => n.label), ['two', 'one']);
+  assert.deepEqual(alphabetical.leading.map(n => n.label), ['zulu', 'alpha', 'main']);
+  assert.deepEqual(reverse.leading.map(n => n.label), ['zulu', 'main', 'alpha']);
+  assert.deepEqual(reverse.locals.map(n => n.label), ['feat']);
+  assert.deepEqual(reverse.locals[0].children?.map(n => n.label), ['two', 'one']);
   assert.deepEqual(reverse.remotes.map(n => n.label), ['second', 'origin']);
   const used = await branchActivity(root, 'recent');
   assert.ok(used['refs/heads/zulu'] > used['refs/heads/feat/two']);
   const recent = buildBranchTree(info, pins, 'recent', used);
-  assert.deepEqual(recent.locals.map(n => n.label), ['zulu', 'feat']);
-  assert.deepEqual(recent.locals[1].children?.map(n => n.label), ['two', 'one']);
+  assert.equal(recent.leading[0].name, 'zulu');
+  assert.deepEqual(recent.locals[0].children?.map(n => n.label), ['two', 'one']);
   assert.deepEqual(recent.remotes.map(n => n.label), ['second', 'origin']);
   const dates = await branchActivity(root, 'commit');
   assert.equal(dates['refs/heads/feat/two'], Number(git(root, 'show', '-s', '--format=%ct', 'feat/two')));
   dates['refs/heads/feat/one']++;
   const newest = buildBranchTree(info, pins, 'commit', dates);
-  assert.deepEqual(newest.locals.map(n => n.label), ['feat', 'zulu']);
+  assert.equal(newest.leading[0].name, 'zulu');
+  assert.deepEqual(newest.locals.map(n => n.label), ['feat']);
   assert.deepEqual(newest.locals[0].children?.map(n => n.label), ['one', 'two']);
 });
 
@@ -400,6 +548,7 @@ test('local branch states distinguish missing upstreams, safe deletion and workt
   labels = await states();
   for (const name of ['gone-merged', 'gone-unmerged']) {
     assert.match(labels.get('refs/heads/' + name)?.missing ?? '', /origin\/feature/);
+    assert.equal(labels.get('refs/heads/' + name)?.snapshot?.counts, undefined);
   }
   assert.equal(labels.get('refs/heads/gone-merged')?.kind, 'merged');
   assert.equal(labels.get('refs/heads/gone-unmerged')?.kind, 'unmerged');

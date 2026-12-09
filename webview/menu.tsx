@@ -4,20 +4,22 @@ export type MenuItem = {
   label: string;
   run: () => void;
   disabled?: boolean;
+  heading?: string;
+  checked?: boolean;
 };
-type Menu = { x: number; y: number; title: string; items: MenuItem[]; anchor: HTMLElement };
+type Menu = { x: number; y: number; title: string; groups: MenuItem[][]; anchor: HTMLElement };
 export function useMenu() {
   const [menu, set] = useState<Menu | null>(null);
   const close = () => {
     menu?.anchor.focus({ preventScroll: true });
     set(null);
   };
-  function show(anchor: HTMLElement, title: string, items: MenuItem[], point?: { x: number; y: number }) {
+  function show(anchor: HTMLElement, title: string, groups: MenuItem[][], point?: { x: number; y: number }) {
     const bounds = anchor.getBoundingClientRect();
-    set({ anchor, title, items, ...(point ?? { x: bounds.left, y: bounds.bottom }) });
+    set({ anchor, title, groups: groups.filter(group => group.length), ...(point ?? { x: bounds.left, y: bounds.bottom }) });
   }
-  function bindings(title: string, items: MenuItem[] | (() => MenuItem[])) {
-    const resolve = () => typeof items === 'function' ? items() : items;
+  function bindings(title: string, groups: MenuItem[][] | (() => MenuItem[][])) {
+    const resolve = () => typeof groups === 'function' ? groups() : groups;
     return {
       onContextMenu: (event: React.MouseEvent<HTMLElement>) => {
         event.preventDefault();
@@ -82,18 +84,28 @@ export function ActionMenu({ control }: { control: Menus }) {
       }}
     >
       <div className="menu-title">{menu.title}</div>
-      {menu.items.map((item) => (
-        <button
-          key={item.label}
-          role="menuitem"
-          disabled={item.disabled}
-          onClick={() => {
-            close();
-            item.run();
-          }}
-        >
-          {item.label}
-        </button>
+      {menu.groups.map((group, index) => (
+        <React.Fragment key={index}>
+          {index > 0 && <div className="menu-separator" role="separator" />}
+          <div role="group" aria-label={group[0].heading}>
+            {group[0].heading && <div className="menu-heading">{group[0].heading}</div>}
+            {group.map(item => (
+              <button
+                key={item.label}
+                role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+                aria-checked={item.checked}
+                disabled={item.disabled}
+                onClick={() => {
+                  close();
+                  item.run();
+                }}
+              >
+                {item.checked !== undefined && <span className="menu-check" aria-hidden="true">{item.checked ? '✓' : ''}</span>}
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </React.Fragment>
       ))}
     </div>
   );

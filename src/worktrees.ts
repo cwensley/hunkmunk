@@ -1,18 +1,12 @@
 import { lstat, opendir, realpath } from 'node:fs/promises';
 import * as path from 'node:path';
-import { git, withRepositoryWrite } from './git';
+import { branchNameError, git, withRepositoryWrite } from './git';
 import type { Worktree } from './types';
 
 export async function availableWorktreeBranches(root: string): Promise<string[]> {
   // Return only the ref name. Worktree paths can themselves contain newlines.
   const format = '%(if)%(worktreepath)%(then)%(else)%(refname:lstrip=2)%(end)';
   return (await git(root, ['for-each-ref', '--format=' + format, 'refs/heads/'])).split('\n').filter(Boolean);
-}
-
-export async function worktreeBranchError(root: string, branch: string): Promise<string | undefined> {
-  if (!branch) return 'Enter a branch name.';
-  const literal = await git(root, ['check-ref-format', '--branch', branch]).catch(() => '');
-  if (literal.trimEnd() !== branch) return 'Enter a valid Git branch name.';
 }
 
 export async function worktreeFolderError(folder: string): Promise<string | undefined> {
@@ -36,7 +30,7 @@ export function createWorktree(root: string, folder: string, branch: string, mod
     if ((await worktrees(root)).some(entry => path.relative(entry.path, folder) === '')) {
       throw new Error('This folder is already registered as a worktree.');
     }
-    const branchError = await worktreeBranchError(root, branch);
+    const branchError = await branchNameError(root, branch);
     if (branchError) throw new Error(branchError);
     if (mode === 'existing') {
       if (!(await availableWorktreeBranches(root)).includes(branch)) {

@@ -37,6 +37,12 @@ export function git(root: string, args: string[], maxBuffer = 16 * 1024 * 1024, 
   });
 }
 
+export async function branchNameError(root: string, branch: string): Promise<string | undefined> {
+  if (!branch) return 'Enter a branch name.';
+  const literal = await git(root, ['check-ref-format', '--branch', branch]).catch(() => '');
+  if (literal.trimEnd() !== branch) return 'Enter a valid Git branch name.';
+}
+
 // Walk only commit IDs until the target is reached. The graph can then load
 // a bounded window in its normal all-branches order, even for a very old tip.
 async function historyOffset(root: string, target: string, limit: number, orderFlag: string): Promise<number> {

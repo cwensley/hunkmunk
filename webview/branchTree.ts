@@ -26,15 +26,18 @@ export function buildBranchTree(info: RepositoryInfo | undefined, pins: Set<stri
     const byName = collator.compare(a.label, b.label);
     return order === 'reverse' ? -byName : byName;
   }
-  const pinned: BranchNode[] = [];
+  let current: BranchNode | undefined;
+  const leading: BranchNode[] = [];
   function tree(names: string[], prefix: string, remotePrefix = '') {
     const roots: BranchNode[] = [];
     const folders = new Map<string, BranchNode & { children: BranchNode[] }>();
     for (const name of names) {
       const rank = ranks.get(prefix + name) ?? -Infinity;
       const searchName = (remotePrefix + name).toLowerCase();
-      if (prefix === 'refs/heads/' && pins.has(name)) {
-        pinned.push({ name, label: name, rank, searchName });
+      if (prefix === 'refs/heads/' && (name === info?.branch || pins.has(name))) {
+        const node = { name, label: name, rank, searchName };
+        if (name === info?.branch) current = node;
+        else leading.push(node);
         continue;
       }
       const parts = name.split('/');
@@ -58,11 +61,13 @@ export function buildBranchTree(info: RepositoryInfo | undefined, pins: Set<stri
     return roots.sort(compare);
   }
   const locals = tree(info?.localBranches ?? [], 'refs/heads/');
+  leading.sort(compare);
+  if (current) leading.unshift(current);
   const remoteNames = new Map((info?.remotes ?? []).map(name => [name, [] as string[]]));
   for (const { remote, branch } of info?.remoteBranches ?? []) remoteNames.get(remote)?.push(branch);
   const remotes = Array.from(remoteNames, ([name, names]) => {
     const children = tree(names, 'refs/remotes/' + name + '/', name + '/');
     return { name, label: name, rank: children[0]?.rank ?? -Infinity, children, searchName: name.toLowerCase() };
   }).sort(compare);
-  return { locals, pinned: pinned.sort(compare), remotes };
+  return { locals, leading, remotes };
 }

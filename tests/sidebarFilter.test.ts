@@ -14,7 +14,7 @@ const mods = indexSubmodules([{ path: 'third_party/Release/Tools', initialized: 
 
 test('the sidebar matches full paths across sections, keeping sort order, pins and matching ancestors', () => {
   const result = filterSidebar(tree, wt, mods, 'release/');
-  assert.deepEqual(result.pinned.map(n => n.name), ['Release/Pinned']);
+  assert.deepEqual(result.leading.map(n => n.name), ['Release/Pinned']);
   assert.deepEqual(result.locals.map(n => n.label), ['Release']);
   assert.deepEqual(result.locals[0].children?.map(n => n.label), ['Two', 'One']);
   assert.equal(result.remotes[0].children[0].children?.[0].name, 'Release/One');
@@ -29,7 +29,7 @@ test('the sidebar matches full paths across sections, keeping sort order, pins a
 
 test('broad queries page each section independently and can reach all results', () => {
   const first = filterSidebar(tree, wt, mods, 'release', 1);
-  assert.equal(first.pinned.length, 1);
+  assert.equal(first.leading.length, 1);
   assert.equal(first.locals.length, 0);
   assert.equal(first.remotes.length, 1);
   assert.equal(first.worktrees.length, 1);
