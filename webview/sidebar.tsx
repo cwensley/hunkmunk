@@ -45,7 +45,13 @@ export function Toolbar({
   refresh,
   newStash,
   clean,
-}: Actions & { root: string; refresh: () => void; clean: () => void; newStash?: MenuItem }) {
+  openTerminal,
+  revealRepository,
+  fileManagerLabel,
+}: Actions & {
+  root: string; refresh: () => void; clean: () => void; newStash?: MenuItem;
+  openTerminal: () => void; revealRepository: () => void; fileManagerLabel: string;
+}) {
   const remotes = info?.remotes ?? [];
   const branch = info?.branch;
   const upstream = branch ? info?.localUpstreams[branch] ?? info?.upstream : info?.upstream;
@@ -60,8 +66,10 @@ export function Toolbar({
   const websiteItems: MenuItem[] = websites.map(([remote, website]) => ({
     label: `${remote} — Open on ${website.provider}`, run: () => openRemote(remote),
   }));
-  const websiteLabel = websites.every(([, website]) => website.provider === 'GitHub')
-    ? 'Open on GitHub' : 'Open remote';
+  const localItems: MenuItem[] = [
+    { label: 'Terminal', run: openTerminal },
+    { label: fileManagerLabel, run: revealRepository },
+  ];
   const pullItem = {
     label: pullLabel(branch ?? 'current branch', upstream ?? 'upstream', remotes),
     run: () => branch && execute({ kind: 'pull', branch }),
@@ -92,6 +100,7 @@ export function Toolbar({
       run: () => pullRequest(branch, remote, true) })) : [];
   const context = [
     websiteItems,
+    localItems,
     [...primaryFetch, pullItem, ...pushItems],
     otherFetches,
     prItems,
@@ -108,7 +117,7 @@ export function Toolbar({
             ? 'No configured remote'
             : items.length === 1
               ? items[0].label
-              : text + ' to select a remote'
+              : text === 'Open in' ? 'Open repository in…' : text + ' to select a remote'
         }
         onClick={(e) => {
           if (items.length === 1) items[0].run();
@@ -129,7 +138,7 @@ export function Toolbar({
     >
       <strong title={branch || 'Detached HEAD'}>{info ? branch || 'Detached HEAD' : 'Repository'}</strong>
       {info?.upstream && <span title="Tracking branch">{info.upstream}</span>}
-      {!!websiteItems.length && button(websiteLabel, [websiteItems])}
+      {button('Open in', [websiteItems, localItems])}
       {newStash && button(newStash.label, [[newStash]])}
       {button('Fetch', [primaryFetch, otherFetches])}
       {button('Pull', [[pullItem]])}

@@ -446,6 +446,14 @@ export function activate(context: vscode.ExtensionContext) {
         }
         case 'info': return repositoryInfo(root);
         case 'remoteWebsites': return remoteWebsites(root);
+        case 'openTerminal': {
+          if (!closed) vscode.window.createTerminal({ name: 'Hunkmunk · ' + path.basename(root), cwd: root }).show();
+          return;
+        }
+        case 'revealRepository': {
+          if (!closed) await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(root));
+          return;
+        }
         case 'openRemoteWebsite': {
           if (typeof params.remote !== 'string') throw new Error('Select a remote.');
           const website = await remoteWebsite(root, params.remote);
@@ -660,7 +668,7 @@ export function activate(context: vscode.ExtensionContext) {
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
 <link rel="stylesheet" href="${asset('webview.css')}"><title>Hunkmunk</title></head>
-<body data-module-root="${encodeURIComponent(moduleRoot ?? '')}"><div id="root"></div><script nonce="${nonce}" src="${asset('webview.js')}"></script></body></html>`;
+<body data-platform="${process.platform}" data-module-root="${encodeURIComponent(moduleRoot ?? '')}"><div id="root"></div><script nonce="${nonce}" src="${asset('webview.js')}"></script></body></html>`;
   }
 
   function openPanel(moduleRoot?: string, column = vscode.ViewColumn.Active): vscode.WebviewPanel | undefined {

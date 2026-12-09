@@ -24,7 +24,7 @@ Local and remote labels appear at their commit. A local branch and upstream shar
 
 ## Push and create a PR
 
-The toolbar and each remote’s context menu offer **Open on GitHub**; with several remotes, choose one from the toolbar’s menu. This opens the remote repository’s home page using its fetch URL. GitLab, Bitbucket, and Azure Repos remotes show their provider’s name instead.
+The toolbar’s **Open in** menu lists each remote website, plus **Terminal** to open a VS Code terminal in the repository folder and **Finder** (macOS), **Explorer** (Windows), or **File Manager** (Linux) to reveal that folder. Website entries open the remote repository’s home page using its fetch URL. GitLab, Bitbucket, and Azure Repos remotes show their provider’s name instead. Each remote’s context menu also offers its website.
 
 Right-click a local branch and choose **Push and create PR…**, or **Publish to <remote> and create PR…** for a branch without an upstream. After a successful push, Hunkmunk opens the PR form in your browser with the remote branch selected. Finish choosing the target branch and submitting the PR there. These actions are also in the toolbar’s **Push** menu.
 

@@ -572,6 +572,9 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
       }}/>
       <main>
         <Toolbar {...actions} root={root} refresh={refresh} newStash={local ? newStash : undefined}
+          openTerminal={() => { void rpc('openTerminal', { root }).catch(error => setFailure(error.message)); }}
+          revealRepository={() => { void rpc('revealRepository', { root }).catch(error => setFailure(error.message)); }}
+          fileManagerLabel={document.body.dataset.platform === 'darwin' ? 'Finder' : document.body.dataset.platform === 'win32' ? 'Explorer' : 'File Manager'}
           clean={() => { void run('Cleaning repository…', 'cleanRepository', { root }).catch(() => {}); }} />
         {integration?.error && <StatusMessage message={integration.error} />}
         {integration?.value && <IntegrationControls state={integration.value} busy={busy} conflicts={status?.value && conflicts.length}

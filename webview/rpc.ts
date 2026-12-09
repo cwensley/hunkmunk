@@ -42,6 +42,8 @@ export type Methods = {
   info: [Root, RepositoryInfo];
   remoteWebsites: [Root, Record<string, RemoteWebsite>];
   openRemoteWebsite: [Root & { remote: string }, void];
+  openTerminal: [Root, void];
+  revealRepository: [Root, void];
   localBranchStatus: [Root & { head: string | null }, Record<string, LocalBranchStatus>];
   branchActivity: [Root & { order: 'recent' | 'commit' }, Record<string, number>];
   lastCommitMessage: [Root, { head: string; message: string }];
