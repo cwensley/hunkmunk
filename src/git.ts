@@ -4,6 +4,7 @@ import { spawn, execFile } from 'node:child_process';
 import { constants } from 'node:fs';
 import { lstat, open, readlink, realpath } from 'node:fs/promises';
 import * as path from 'node:path';
+import { logGitCommand } from './operationLog';
 import type { Change, Commit, HistoryOrder, HistoryPage } from './types';
 
 const diffLimit = 512 * 1024;
@@ -30,6 +31,7 @@ export function git(root: string, args: string[], maxBuffer = 16 * 1024 * 1024, 
       }
       reject(new Error(stderr.trim() || stdout.trim() || error.message));
     });
+    logGitCommand(args, child);
     if (input !== undefined) {
       child.stdin?.on('error', (error: NodeJS.ErrnoException) => { if (error.code !== 'EPIPE') reject(error); });
       child.stdin?.end(input);

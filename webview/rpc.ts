@@ -3,7 +3,9 @@ import type { BatchBranchAction, CommitDetails, SelectedBranch, SnapshotEntry, S
 import type { Change, Commit, HistoryOrder, HistoryPage, LocalBranchStatus, Operation, RepositoryInfo, LayoutChange, RepositoryLayout, Submodule, Worktree } from '../src/types';
 
 type Root = { root: string };
-type Methods = {
+export type Methods = {
+  operationStatus: [Root, string];
+  openOperationLog: [{}, void];
   layoutChanged: [{}, void];
   repos: [{}, { roots: string[]; preferred?: string; historyOrder: HistoryOrder }];
   worktrees: [Root, Worktree[]];
@@ -71,13 +73,13 @@ window.addEventListener('message', ({ data }) => {
   pending.delete(data.id);
 });
 
-export function rpc<M extends keyof Methods>(method: M, params: Methods[M][0]): Promise<Methods[M][1]> {
+export function rpc<M extends keyof Methods>(method: M, params: Methods[M][0], operation?: string): Promise<Methods[M][1]> {
   return new Promise((resolve, reject) => {
     const id = ++sequence;
     pending.set(id, (reply) =>
       reply.error ? reject(new Error(reply.error)) : resolve(reply.result as Methods[M][1]),
     );
-    vscode.postMessage({ id, method, params });
+    vscode.postMessage({ id, method, params, operation });
   });
 }
 

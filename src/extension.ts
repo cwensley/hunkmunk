@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import * as git from './git';
+import { OperationLog } from './operationLog';
 import { applyBranchSelection } from './branchSelection';
 import { createStash, editStash, listStashes } from './stashes';
 import { pickCommit } from './commitPicker';
@@ -105,6 +106,10 @@ function operationValue(value: unknown): Operation {
 }
 
 export function activate(context: vscode.ExtensionContext) {
+  const output = vscode.window.createOutputChannel('Hunkmunk Operations');
+  const activity = new vscode.EventEmitter<string>();
+  context.subscriptions.push(output, activity);
+  const operations = new OperationLog(line => output.appendLine(line), root => activity.fire(root));
   const panels = new Map<string | undefined, vscode.WebviewPanel>();
   const activePanel = () => [...panels.values()].find(view => view.active);
   const placement = new PanelPlacement(context.workspaceState);
@@ -180,6 +185,7 @@ export function activate(context: vscode.ExtensionContext) {
     rememberPlacement();
     async function dispatch(method: string, params: Record<string, unknown>) {
       if (!vscode.workspace.isTrusted) throw new Error('Trust this workspace to access Git.');
+      if (method === 'openOperationLog') { output.show(true); return; }
       if (method === 'layoutChanged') { rememberPlacement(); return; }
       if (method === 'repos') {
         let roots = await repositories.roots();
@@ -205,12 +211,13 @@ export function activate(context: vscode.ExtensionContext) {
       const root = params.root;
       if (typeof root !== 'string' || !allowed.has(root)) throw new Error('Open a repository in this workspace.');
       switch (method) {
+        case 'operationStatus': return operations.current(root);
         case 'stashes': return listStashes(root);
         case 'createStash': {
           const name = await vscode.window.showInputBox({ title: 'Stash changes in ' + path.basename(root),
             prompt: 'Save staged, unstaged, and untracked files in this worktree.',
             placeHolder: 'Stash message (optional)' });
-          if (name === undefined || closed || !allowed.has(root) || !vscode.workspace.isTrusted) return;
+          if (name === undefined || closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
           await createStash(root, name);
           refresh();
           return;
@@ -224,13 +231,13 @@ export function activate(context: vscode.ExtensionContext) {
             name = await vscode.window.showInputBox({ title: 'Rename ' + selector,
               prompt: 'The renamed stash will move to the top of the Git stash list.', value: entry.message,
               validateInput: value => !value.trim() ? 'Enter a stash name.' : undefined });
-            if (name === undefined) return;
+            if (name === undefined) return null;
           } else if (action === 'delete') {
             const answer = await vscode.window.showWarningMessage(`Delete ${selector}?`,
               { modal: true, detail: `${entry.message}\n${root}\n\nGit will drop these saved changes without applying them.` }, 'Delete Stash');
-            if (answer !== 'Delete Stash') return;
+            if (answer !== 'Delete Stash') return null;
           } else if (action !== 'apply' && action !== 'pop') throw new Error('Choose a stash action.');
-          if (closed || !allowed.has(root) || !vscode.workspace.isTrusted) return;
+          if (closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
           try {
             await editStash(root, action, entry, name);
           } finally {
@@ -244,7 +251,7 @@ export function activate(context: vscode.ExtensionContext) {
           if (input && !closed && allowed.has(root) && vscode.workspace.isTrusted) {
             await createWorktree(root, input.folder, input.branch, input.mode);
             refresh();
-          }
+          } else return null;
           return;
         }
         case 'deleteWorktree': {
@@ -262,7 +269,7 @@ export function activate(context: vscode.ExtensionContext) {
           if (answer === button && !closed && allowed.has(root) && vscode.workspace.isTrusted) {
             await deleteWorktree(root, entry);
             refresh();
-          }
+          } else return null;
           return;
         }
         case 'openWorktree': {
@@ -376,7 +383,7 @@ export function activate(context: vscode.ExtensionContext) {
           if (name && !closed && allowed.has(root) && vscode.workspace.isTrusted) {
             await createLocalBranch(root, name, tip);
             refresh();
-          }
+          } else return null;
           return;
         }
         case 'editLocalBranch': {
@@ -454,7 +461,7 @@ export function activate(context: vscode.ExtensionContext) {
             { modal: true, detail: [...details, root, ...preview].join('\n') }, 'Discard Changes');
           if (answer === 'Discard Changes' && !closed && allowed.has(root) && vscode.workspace.isTrusted) {
             await discard(root, changes, plan, dir => vscode.workspace.fs.delete(vscode.Uri.file(dir), { recursive: true, useTrash: true }));
-          }
+          } else return null;
           return;
         }
         case 'stage':
@@ -463,10 +470,17 @@ export function activate(context: vscode.ExtensionContext) {
         default: throw new Error('Unknown Hunkmunk command.');
       }
     }
+    const activityListener = activity.event(root => {
+      if (allowed.has(root)) void webview.postMessage({ event: 'operationStatus', root });
+    });
     const listener = webview.onDidReceiveMessage(async (message: unknown) => {
       if (!record(message) || !Number.isSafeInteger(message.id) || typeof message.method !== 'string' || !record(message.params)) return;
       try {
-        const result = await dispatch(message.method, message.params);
+        const { method, params, operation } = message;
+        const root = params.root;
+        const task = () => dispatch(method, params);
+        const result = typeof operation === 'string' && typeof root === 'string' && allowed.has(root) && vscode.workspace.isTrusted
+          ? await operations.run(root, operation.slice(0, 200), task) : await task();
         if (!closed) await webview.postMessage({ id: message.id, result: result ?? null });
       } catch (error) {
         if (!closed) await webview.postMessage({ id: message.id, error: error instanceof Error ? error.message : String(error) });
@@ -477,6 +491,7 @@ export function activate(context: vscode.ExtensionContext) {
       panelClosed.abort();
       if (panels.get(moduleRoot) === view) panels.delete(moduleRoot);
       listener.dispose();
+      activityListener.dispose();
       viewState.dispose();
       groupState.dispose();
       tabState.dispose();

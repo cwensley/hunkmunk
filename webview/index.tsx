@@ -9,7 +9,7 @@ import { layout, visibleHistory, type GraphRow } from './graph';
 import { graphBranchLabels, GraphRefs } from './graphRefs';
 import { describeBranches } from './branchStatus';
 import { historyLimit, useHistory } from './history';
-import { preferences, remember, rpc, useQuery } from './rpc';
+import { preferences, remember, rpc, useQuery, type Methods } from './rpc';
 import { Sidebar, Toolbar } from './sidebar';
 import { useMenu, ActionMenu, type Menus } from './menu';
 import { CommitComposer, type AmendSession } from './composer';
@@ -235,9 +235,8 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   const [inspector, setInspector] = useState<InspectorTab>('Changes');
   const [histFile, setHistFile] = useState('');
   const [localFile, setLocalFile] = useState('');
-  const [pending, setPending] = useState('');
+  const [busy, setBusy] = useState(false);
   const locked = useRef(false);
-  const busy = !!pending;
   const menus = useMenu();
   const info = useQuery('info', { root }, revision);
   const branchStatus = useQuery('localBranchStatus', info?.value?.localBranches.length ? { root, head: info.value.head } : null, revision);
@@ -325,24 +324,24 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
     }
   }, [local, nearEnd, history, loadMore]);
 
-  async function run<T,>(label: string, task: () => Promise<T>) {
+  async function run<M extends keyof Methods>(label: string, method: M, params: Methods[M][0]) {
     if (locked.current) throw new Error('Another operation is running.');
     locked.current = true;
-    setPending(label);
+    setBusy(true);
     setFailure('');
     try {
-      return await task();
+      return await rpc(method, params, label);
     } catch (error) {
       setFailure(String((error as Error).message));
       throw error;
     } finally {
       locked.current = false;
-      setPending('');
+      setBusy(false);
       refresh();
     }
   }
   function mutate(action: 'stage' | 'unstage', change?: Change) {
-    void run(action === 'stage' ? 'Staging…' : 'Unstaging…', () => rpc(action, { root, change, amendHead })).catch(
+    void run(action === 'stage' ? 'Staging…' : 'Unstaging…', action, { root, change, amendHead }).catch(
       () => {},
     );
   }
@@ -356,7 +355,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
       commit: 'Committing…',
       amend: 'Amending…',
     };
-    return run(labels[op.kind], () => rpc('operate', { root, op }));
+    return run(labels[op.kind], 'operate', { root, op });
   }
   function copy(text: string) {
     void rpc('copy', { root, text }).catch((error) => setFailure(error.message));
@@ -376,7 +375,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   const newStash = {
     label: 'New stash…',
     disabled: busy || !info?.value?.head || !status?.value?.length || conflicts.length > 0,
-    run: () => { void run('Stashing changes…', () => rpc('createStash', { root })).catch(() => {}); },
+    run: () => { void run('Stashing changes…', 'createStash', { root }).catch(() => {}); },
   };
   const group = (title: string, items: Change[], action?: 'stage' | 'unstage') => (
     <FileGroup
@@ -393,7 +392,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
       bulkDisabled={conflicts.length > 0}
       onAction={mutate}
       onDiscard={action === 'stage' ? changes => {
-        void run('Discarding changes…', () => rpc('discard', { root, changes })).catch(() => {});
+        void run('Discarding changes…', 'discard', { root, changes }).catch(() => {});
       } : undefined}
       onSelect={(item) => (local ? setLocalFile : setHistFile)(fileKey(item))}
     />
@@ -438,14 +437,14 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
         newStash={newStash}
         editStash={(action, entry) => {
           const labels = { apply: 'Applying stash…', pop: 'Popping stash…', delete: 'Deleting stash…', rename: 'Renaming stash…' };
-          void run(labels[action], () => rpc('editStash', { root, action, entry })).then(() => {
+          void run(labels[action], 'editStash', { root, action, entry }).then(() => {
             if (action === 'apply' || action === 'pop') setLocal(true);
           }).catch(() => {});
         }}
-        createBranch={tip => { void run('Creating branch…', () => rpc('createLocalBranch', { root, tip })).catch(() => {}); }}
-        createWorktree={() => { void run('Creating worktree…', () => rpc('createWorktree', { root })).catch(() => {}); }}
+        createBranch={tip => { void run('Creating branch…', 'createLocalBranch', { root, tip }).catch(() => {}); }}
+        createWorktree={() => { void run('Creating worktree…', 'createWorktree', { root }).catch(() => {}); }}
         openWorktree={path => { void rpc('openWorktree', { root, path }).catch(error => setFailure(error.message)); }}
-        deleteWorktree={path => { void run('Deleting worktree…', () => rpc('deleteWorktree', { root, path })).catch(() => {}); }}
+        deleteWorktree={path => { void run('Deleting worktree…', 'deleteWorktree', { root, path }).catch(() => {}); }}
         openSubmodule={openSubmodule}
         modules={modules}
         branchStates={branchStates}
@@ -454,11 +453,10 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
         error={info?.error}
         initialLayout={repositoryLayout}
         saveLayout={saveLayout}
-        editBranch={(action, branch, tip) => run(action === 'rename' ? 'Renaming branch…' : 'Deleting branch…',
-          () => rpc('editLocalBranch', { root, action, branch, tip }))}
+        editBranch={(action, branch, tip) => run(action === 'rename' ? 'Renaming branch…' : 'Deleting branch…', 'editLocalBranch', { root, action, branch, tip })}
         applySelection={async (action, branches) => {
           const labels = { fastForward: 'Fast-forwarding branches…', push: 'Pushing branches…', delete: 'Deleting branches…' };
-          const result = await run(labels[action], () => rpc('selectedBranchAction', { root, action, branches }));
+          const result = await run(labels[action], 'selectedBranchAction', { root, action, branches });
           if (result?.error) setFailure(result.error);
           return result?.pins;
         }}
@@ -476,11 +474,6 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
       }}/>
       <main>
         <Toolbar {...actions} root={root} refresh={refresh} newStash={local ? newStash : undefined} />
-        {pending && (
-          <div className="working" role="status">
-            {pending}
-          </div>
-        )}
         {failure && (
           <div role="alert">
             {failure}
@@ -658,6 +651,24 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   );
 }
 
+function HeaderStatus({ root, loading, error }: { root?: string; loading: boolean; error?: string }) {
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const listener = ({ data }: MessageEvent) => {
+      if (data?.event === 'operationStatus' && data.root === root) setRevision(n => n + 1);
+    };
+    window.addEventListener('message', listener);
+    return () => window.removeEventListener('message', listener);
+  }, [root]);
+  const activity = useQuery('operationStatus', root ? { root } : null, revision);
+  const working = !!activity?.value || loading;
+  const status = activity?.value || (error || activity?.error ? 'Repository unavailable' : loading ? 'Loading repository…' : root ? 'Ready' : 'No repository');
+  return <div className="header-status" role="status">
+    {working && <span className="operation-spinner" aria-hidden="true" />}
+    <span title={status}>{status}</span>
+  </div>;
+}
+
 function App() {
   const [revision, setRevision] = useState(0);
   const [listRevision, setListRevision] = useState(0);
@@ -690,30 +701,36 @@ function App() {
   return (
     <>
       <header>
-        <strong>Hunkmunk</strong>
-        <div className="divider" />
-        {roots.length > 1 ? (
-          <select
-            aria-label="Repository"
-            title={root}
-            value={root}
-            onChange={(e) => {
-              const selected = e.target.value;
-              choose(selected);
-              setSelectionError('');
-              void rpc('selectRepository', { root: selected }).catch(error => setSelectionError(error.message));
-            }}
-          >
-            {roots.map((path) => (
-              <option value={path} key={path}>
-                {path}
-              </option>
-            ))}
-          </select>
-        ) : root && <span title={root}>{basename(root)}</span>}
-        <button className="refresh" onClick={refresh}>
-          Refresh
-        </button>
+        <div className="header-repo">
+          <strong>Hunkmunk</strong>
+          <div className="divider" />
+          {roots.length > 1 ? (
+            <select
+              aria-label="Repository"
+              title={root}
+              value={root}
+              onChange={(e) => {
+                const selected = e.target.value;
+                choose(selected);
+                setSelectionError('');
+                void rpc('selectRepository', { root: selected }).catch(error => setSelectionError(error.message));
+              }}
+            >
+              {roots.map((path) => (
+                <option value={path} key={path}>
+                  {path}
+                </option>
+              ))}
+            </select>
+          ) : root && <span title={root}>{basename(root)}</span>}
+        </div>
+        <HeaderStatus root={root} loading={!repos || (!!root && !savedLayout)} error={repos?.error || savedLayout?.error} />
+        <div className="header-actions">
+          <button className="bulk" onClick={() => void rpc('openOperationLog', {}).catch(error => setSelectionError(error.message))}>Operation log</button>
+          <button className="refresh" onClick={refresh}>
+            Refresh
+          </button>
+        </div>
       </header>
       {selectionError && <p role="alert">{selectionError}</p>}
       {repos?.error || savedLayout?.error ? (

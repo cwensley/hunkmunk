@@ -2,7 +2,7 @@
 
 ![Hunkmunk mascot, a chipmunk holding an acorn with a Git branch graph](docs/assets/hunkmunk.svg)
 
-Hunkmunk opens Git history and working changes in a VS Code editor. Select a commit to see its changed files, then select a file to read the diff. Open **Local Changes** to stage edits and commit them. The sidebar lists local branches and groups remote branches by remote. Fetch, pull, and push are available in the repository toolbar.
+Hunkmunk opens Git history and working changes in a VS Code editor. Select a commit to see its changed files, then select a file to read the diff. Open **Local Changes** to stage edits and commit them. The sidebar lists local branches and groups remote branches by remote. Fetch, pull, and push are available in the repository toolbar. The centered header status shows the active Git operation. Click **Operation log** to open live Git output and the history of operations from this VS Code session.
 
 ## Try the extension with F5
 
