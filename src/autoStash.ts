@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { git } from './git';
 import { checkStashWorktree, stashGit, withStashWrite } from './stashes';
 
-export async function withAutoStash(root: string, action: string, work: () => Promise<string>): Promise<void> {
-  const dirty = await git(root, ['status', '--porcelain=v1', '-z', '-unormal', '--ignore-submodules=dirty']);
+export async function withAutoStash(root: string, action: string, work: () => Promise<string>, preserveSubmodules = false): Promise<void> {
+  // Git stash cannot save a submodule's working tree or a checkout-only gitlink
+  // change. Submodules are preserved separately during branch switches.
+  const dirty = await git(root, ['status', '--porcelain=v1', '-z', '-unormal', '--ignore-submodules=' + (preserveSubmodules ? 'all' : 'dirty')]);
   if (!dirty) {
     await work();
     return;

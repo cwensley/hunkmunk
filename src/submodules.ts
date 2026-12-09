@@ -37,6 +37,52 @@ export async function submodules(root: string): Promise<Submodule[]> {
   }));
 }
 
+export async function modifiedSubmodules(root: string): Promise<Set<string>> {
+  const modified = new Set<string>();
+  for (const module of await submodules(root)) {
+    if (!module.initialized) continue;
+    // Includes staged gitlinks, a different checked-out commit, untracked files,
+    // and edits inside nested modules, regardless of submodule ignore settings.
+    if (await git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=normal', '--ignore-submodules=none', '--', module.path])) {
+      modified.add(module.path);
+    }
+  }
+  return modified;
+}
+
+export async function updateCheckoutSubmodules(root: string, preserved: Set<string>) {
+  try {
+    for (const module of await submodules(root)) {
+      if (preserved.has(module.path)) continue;
+      await git(root, ['submodule', 'update', '--init', '--recursive', '--checkout', '--', module.path], undefined, 120_000);
+    }
+  } catch (error) {
+    throw new Error(`The branch was switched, but submodules could not be fully updated. Check their status before continuing.\n${error}`);
+  }
+}
+
+export async function withPreservedSubmoduleIndex(root: string, preserved: Set<string>, work: () => Promise<void>) {
+  const staged: { path: string; oid: string }[] = [];
+  for (const name of preserved) {
+    if (!await git(root, ['diff', '--cached', '--name-only', '-z', '--ignore-submodules=none', '--', name])) continue;
+    const entry = await git(root, ['ls-files', '--stage', '-z', '--', name]);
+    const match = /^160000 ([0-9a-f]+) 0\t/.exec(entry);
+    if (match) staged.push({ path: name, oid: match[1] });
+  }
+  try {
+    // Parent stashes cannot reliably merge staged gitlinks across branches.
+    // Carry these index entries separately without touching child worktrees.
+    for (const entry of staged) {
+      await git(root, ['restore', '--staged', '--source=HEAD', '--', entry.path]);
+    }
+    await work();
+  } finally {
+    for (const entry of staged) {
+      await git(root, ['update-index', '--add', '--cacheinfo', '160000', entry.oid, entry.path]);
+    }
+  }
+}
+
 // A deinitialized module's directory can resolve to its parent's worktree.
 // Require the exact worktree and its Git-reported superproject before opening.
 export async function moduleParent(root: string): Promise<string | undefined> {

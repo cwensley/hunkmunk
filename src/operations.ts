@@ -1,5 +1,6 @@
 import { branchNameError, git, withRepositoryWrite } from './git';
 import { withAutoStash } from './autoStash';
+import { modifiedSubmodules, updateCheckoutSubmodules, withPreservedSubmoduleIndex } from './submodules';
 import type { LocalBranchStatus, Operation, RepositoryInfo, SelectedBranch } from './types';
 
 interface Tracking {
@@ -231,8 +232,8 @@ export function operate(root: string, op: Operation, autoStash = false, confirmF
       return;
     }
     const network = (args: string[]) => git(root, args, undefined, 120_000);
-    async function updateCheckout(action: string, work: () => Promise<string>) {
-      if (autoStash) await withAutoStash(root, action, work);
+    async function updateCheckout(action: string, work: () => Promise<string>, preserveSubmodules = false) {
+      if (autoStash) await withAutoStash(root, action, work, preserveSubmodules);
       else await work();
     }
     if (op.kind === 'fetchAll') {
@@ -245,16 +246,20 @@ export function operate(root: string, op: Operation, autoStash = false, confirmF
       return;
     }
     if (op.kind === 'checkout') {
+      const preserved = autoStash ? await modifiedSubmodules(root) : new Set<string>();
+      const switchBranch = (args: string[]) => withPreservedSubmoduleIndex(root, preserved,
+        () => updateCheckout('Switch branch', () => git(root, ['switch', '--no-recurse-submodules', ...args]), true));
       if (op.remote === undefined) {
         if (!info.localBranches.includes(op.branch)) throw new Error('Select an existing local branch.');
-        await updateCheckout('Switch branch', () => git(root, ['switch', '--no-guess', '--', op.branch]));
+        await switchBranch(['--no-guess', '--', op.branch]);
       } else {
         if (!info.remoteBranches.some(b => b.remote === op.remote && b.branch === op.branch)) {
           throw new Error('Select an existing remote branch.');
         }
         if (info.localBranches.includes(op.branch)) throw new Error(`Cannot create ${op.branch} to track ${op.remote}/${op.branch}: that local branch name is already in use.`);
-        await updateCheckout('Switch branch', () => git(root, ['switch', '--track', '-c', op.branch, '--', `refs/remotes/${op.remote}/${op.branch}`]));
+        await switchBranch(['--track', '-c', op.branch, '--', `refs/remotes/${op.remote}/${op.branch}`]);
       }
+      await updateCheckoutSubmodules(root, preserved);
       return;
     }
     const selected = op.kind === 'push' ? op.branch ?? info.branch : info.branch;

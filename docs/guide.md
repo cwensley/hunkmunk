@@ -141,7 +141,7 @@ Whole-file choices stage the resolution, including deletions. After resolving al
 
 ### Auto Stash
 
-Enable **Hunkmunk: Auto Stash** (`hunkmunk.autoStash`, off by default) to carry staged, unstaged, and untracked edits across Hunkmunk branch switches and pulls, restoring staging state afterward. Each submodule has its own working tree and stash. Merges/rebases use Git’s native autostash for tracked edits.
+Enable **Hunkmunk: Auto Stash** (`hunkmunk.autoStash`, off by default) to carry staged, unstaged, and untracked edits across Hunkmunk branch switches and pulls, restoring staging state afterward. Branch switches update and initialize submodules recursively at the commits recorded by the new checkout. With Auto Stash enabled, submodules that were already modified (including changed commits, staged or unstaged edits, untracked files, or nested changes) keep their checkout and contents; clean siblings still update. Each submodule has its own working tree and stash. Merges/rebases use Git’s native autostash for tracked edits.
 
 Restoration is attempted even if switching or pulling fails. If restoration conflicts, the error identifies the saved stash and whether the Git action completed. Resolve in Local Changes; inspect saved edits with `git stash show -u -p <stash-hash>`.
 

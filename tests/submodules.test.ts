@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { operate } from '../src/operations';
 import { git, status } from '../src/git';
 import { discard, formerSubmodulePaths, prepareDiscard } from '../src/discard';
 import { moduleParent, openableSubmodule, submodules } from '../src/submodules';
@@ -152,4 +153,109 @@ test('discard trashes only a verified former submodule checkout after switching 
   assert.equal(existsSync(join(root, '.git', 'modules', 'different-name', 'index')), true);
   assert.equal(existsSync(join(separate, '.git')), true);
   assert.deepEqual(await status(root), changes.filter(c => c.path !== name));
+});
+
+function checkoutFixture(t: TestContext) {
+  const { repository, run } = fixture(t);
+  const root = repository('parent'), source = repository('source'), nestedSource = repository('nested');
+  writeFileSync(join(nestedSource, 'file'), 'nested base\n');
+  run(nestedSource, 'add', '.');
+  run(nestedSource, 'commit', '-qm', 'Nested base');
+  run(source, 'submodule', 'add', nestedSource, 'nested');
+  writeFileSync(join(source, 'file'), 'base\n');
+  run(source, 'add', '.');
+  run(source, 'commit', '-qm', 'Base');
+  const before = run(source, 'rev-parse', 'HEAD').toString().trim();
+  run(root, 'submodule', 'add', source, 'child with spaces');
+  run(root, 'submodule', 'add', source, 'clean sibling');
+  run(root, 'submodule', 'update', '--init', '--recursive');
+  writeFileSync(join(root, 'parent-file'), 'parent base\n');
+  run(root, 'add', '.');
+  run(root, 'commit', '-qm', 'Old modules');
+  run(root, 'switch', '-qc', 'next');
+  const child = join(root, 'child with spaces'), nested = join(child, 'nested');
+  writeFileSync(join(nested, 'file'), 'nested next\n');
+  run(nested, 'commit', '-qam', 'Nested next');
+  const nestedNext = run(nested, 'rev-parse', 'HEAD').toString().trim();
+  run(nested, 'branch', 'next', nestedNext);
+  writeFileSync(join(child, 'file'), 'next\n');
+  run(child, 'add', '.');
+  run(child, 'commit', '-qm', 'Next');
+  const after = run(child, 'rev-parse', 'HEAD').toString().trim();
+  // Share the new objects with the sibling without fetching from the network.
+  run(join(root, 'clean sibling'), 'fetch', '--no-recurse-submodules', child, 'HEAD');
+  run(join(root, 'clean sibling', 'nested'), 'fetch', nested, 'HEAD');
+  run(join(root, 'clean sibling'), 'branch', 'next', after);
+  run(join(root, 'clean sibling', 'nested'), 'branch', 'next', nestedNext);
+  run(join(root, 'clean sibling'), 'checkout', '--detach', after);
+  run(root, 'add', '.');
+  run(root, 'commit', '-qm', 'New modules');
+  run(root, 'switch', '--no-recurse-submodules', 'main');
+  run(child, 'checkout', '--detach', before);
+  run(child, 'submodule', 'update', '--checkout', '--recursive');
+  run(join(root, 'clean sibling'), 'checkout', '--detach', before);
+  run(root, 'config', 'submodule.recurse', 'true');
+  // Keep test identity available to the production Git commands used by stash.
+  run(root, 'config', 'user.name', 'Test');
+  run(root, 'config', 'user.email', 'test@example.test');
+  return { root, child, nested, before, after, nestedNext, run };
+}
+
+test('branch switches update clean submodules recursively, including new tracking branches', async t => {
+  const { root, child, nested, after, nestedNext, run } = checkoutFixture(t);
+  run(root, 'remote', 'add', 'origin', root);
+  run(root, 'update-ref', 'refs/remotes/origin/topic', 'next');
+  run(root, 'submodule', 'deinit', '--', 'clean sibling');
+  await operate(root, { kind: 'checkout', branch: 'topic', remote: 'origin' });
+  assert.equal((await git(child, ['rev-parse', 'HEAD'])).trim(), after);
+  assert.equal((await git(nested, ['rev-parse', 'HEAD'])).trim(), nestedNext);
+  assert.equal((await git(join(root, 'clean sibling'), ['rev-parse', 'HEAD'])).trim(), after);
+});
+
+for (const modification of ['staged', 'unstaged', 'untracked', 'commit', 'staged gitlink', 'nested'] as const) {
+  test(`auto-stash preserves a submodule with ${modification} changes while updating clean siblings`, async t => {
+    const { root, child, nested, after, run } = checkoutFixture(t);
+    run(child, 'switch', '-qc', 'local-work');
+    if (modification === 'nested') {
+      writeFileSync(join(nested, 'file'), 'nested staged\n');
+      run(nested, 'add', 'file');
+      writeFileSync(join(nested, 'file'), 'nested working\n');
+    } else if (modification === 'commit' || modification === 'staged gitlink') {
+      run(child, 'commit', '--allow-empty', '-qm', 'Local commit');
+      if (modification === 'staged gitlink') run(root, 'add', 'child with spaces');
+    } else {
+      writeFileSync(join(child, modification === 'untracked' ? 'new' : 'file'), 'local edits\n');
+      if (modification === 'staged') run(child, 'add', 'file');
+    }
+    run(root, 'config', 'submodule.child with spaces.ignore', 'all');
+    const head = await git(child, ['rev-parse', 'HEAD']);
+    const state = await git(child, ['status', '--porcelain=v1', '-z', '--ignore-submodules=none']);
+    const nestedState = await git(nested, ['status', '--porcelain=v1', '-z']);
+    // Also exercise a real parent auto-stash, except for checkout-only gitlinks.
+    if (modification !== 'commit') {
+      writeFileSync(join(root, 'parent-file'), 'parent staged\n');
+      run(root, 'add', 'parent-file');
+      writeFileSync(join(root, 'parent-file'), 'parent working\n');
+    }
+    await operate(root, { kind: 'checkout', branch: 'next' }, true);
+    assert.equal(await git(child, ['rev-parse', 'HEAD']), head);
+    assert.equal((await git(child, ['branch', '--show-current'])).trim(), 'local-work');
+    assert.equal(await git(child, ['status', '--porcelain=v1', '-z', '--ignore-submodules=none']), state);
+    assert.equal(await git(nested, ['status', '--porcelain=v1', '-z']), nestedState);
+    if (modification === 'staged gitlink') assert.equal((await git(root, ['rev-parse', ':child with spaces'])).trim(), head.trim());
+    assert.equal((await git(join(root, 'clean sibling'), ['rev-parse', 'HEAD'])).trim(), after);
+    if (modification !== 'commit') {
+      assert.equal(readFileSync(join(root, 'parent-file'), 'utf8'), 'parent working\n');
+      assert.equal(await git(root, ['show', ':parent-file']), 'parent staged\n');
+    }
+  });
+}
+
+test('failed submodule updates report the completed branch switch without discarding edits', async t => {
+  const { root, child, before } = checkoutFixture(t);
+  writeFileSync(join(child, 'file'), 'local edits\n');
+  await assert.rejects(operate(root, { kind: 'checkout', branch: 'next' }), /branch was switched.*submodules could not be fully updated/s);
+  assert.equal((await git(root, ['branch', '--show-current'])).trim(), 'next');
+  assert.equal((await git(child, ['rev-parse', 'HEAD'])).trim(), before);
+  assert.equal(readFileSync(join(child, 'file'), 'utf8'), 'local edits\n');
 });
