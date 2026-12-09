@@ -19,7 +19,7 @@ import { Repositories } from './repositories';
 import { columns, PanelPlacement, type Layout } from './panelPlacement';
 import { isInside, moduleParent, openableSubmodule, submodules } from './submodules';
 import { availableWorktreeBranches, createWorktree, deleteWorktree, openableWorktree, worktreeFolderError, worktreeForDeletion, worktrees } from './worktrees';
-import { branchActivity, branchDeletionStatus, createLocalBranch, editLocalBranch, localBranchStatus, operate, repositoryInfo, type BranchEdit } from './operations';
+import { branchActivity, branchDeletionStatus, createLocalBranch, editLocalBranch, localBranchStatus, operate, repositoryInfo, type ConfirmForcePush, type BranchEdit } from './operations';
 import { branchOrders, unmergedDeleteTarget, type BranchOrder, type Change, type Operation, type RepositoryLayout } from './types';
 
 function historyOrder(value: unknown) {
@@ -93,7 +93,8 @@ function operationValue(value: unknown): Operation {
     case 'push': return {
       kind: 'push',
       branch: value.branch === undefined ? undefined : name(value.branch),
-      remote: value.remote === undefined ? undefined : name(value.remote)
+      remote: value.remote === undefined ? undefined : name(value.remote),
+      force: value.force === true,
     };
     case 'checkout': return { kind: 'checkout', branch: name(value.branch), remote: value.remote === undefined ? undefined : name(value.remote) };
     case 'amend':
@@ -218,6 +219,15 @@ export function activate(context: vscode.ExtensionContext) {
       }
       const root = params.root;
       if (typeof root !== 'string' || !allowed.has(root)) throw new Error('Open a repository in this workspace.');
+      const confirmForcePush: ConfirmForcePush = async ({ branch, remote, destination, rejected }) => {
+        const answer = await vscode.window.showWarningMessage(
+          `Force push “${branch}” to “${remote}/${destination.replace(/^refs\/heads\//, '')}”?`,
+          { modal: true, detail: (rejected ? 'The normal push was rejected because the remote history differs.\n\n' : '') +
+            'Force pushing rewrites remote history and can remove commits others rely on. Only continue if you intend to replace the remote branch with this local branch.\n\n' +
+            'Hunkmunk uses --force-with-lease and will refuse if the remote has changed since your last fetch.' },
+          'Force Push');
+        return answer === 'Force Push' && !closed && allowed.has(root) && vscode.workspace.isTrusted;
+      };
       switch (method) {
         case 'integrationState': return integrationState(root);
         case 'resetBranch':
@@ -453,14 +463,15 @@ export function activate(context: vscode.ExtensionContext) {
         case 'lastCommitMessage': return git.lastCommitMessage(root);
         case 'amendStaged': return git.amendStaged(root, commitHash(params.head));
         case 'operate': return operate(root, operationValue(params.op),
-          vscode.workspace.getConfiguration('hunkmunk', vscode.Uri.file(root)).get<boolean>('autoStash', false));
+          vscode.workspace.getConfiguration('hunkmunk', vscode.Uri.file(root)).get<boolean>('autoStash', false),
+          confirmForcePush);
         case 'branchPullRequest': {
           if (typeof params.branch !== 'string' || (params.remote !== undefined && typeof params.remote !== 'string')) {
             throw new Error('Select a branch and remote.');
           }
           return openBranchPullRequest(root, { branch: params.branch, remote: params.remote,
             push: params.push === true, remoteBranch: params.remoteBranch === true },
-          async url => !closed && allowed.has(root) && vscode.workspace.isTrusted && await vscode.env.openExternal(vscode.Uri.parse(url)));
+          async url => !closed && allowed.has(root) && vscode.workspace.isTrusted && await vscode.env.openExternal(vscode.Uri.parse(url)), confirmForcePush);
         }
         case 'selectedBranchAction': {
           const action = params.action;

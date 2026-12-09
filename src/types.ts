@@ -119,7 +119,7 @@ export type Operation =
   | { kind: 'fetchAll' }
   | { kind: 'fetch'; remote: string }
   | { kind: 'pull'; branch?: string }
-  | { kind: 'push'; branch?: string; remote?: string }
+  | { kind: 'push'; branch?: string; remote?: string; force?: boolean }
   | { kind: 'checkout'; branch: string; remote?: string }
   | { kind: 'amend'; head: string; message?: string }
   | { kind: 'commit'; message: string };

@@ -404,7 +404,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
       commit: 'Committing…',
       amend: 'Amending…',
     };
-    return run(labels[op.kind], 'operate', { root, op });
+    return run(op.kind === 'push' && op.force ? 'Force pushing…' : labels[op.kind], 'operate', { root, op });
   }
   function integrationItems(target: string, ref?: string) {
     const repo = info?.value;

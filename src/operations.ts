@@ -140,8 +140,9 @@ export function syncSelectedBranch(root: string, action: 'fastForward' | 'push',
   });
 }
 
-function pushRef(root: string, remote: string, source: string, destination: string, publish: boolean) {
+function pushRef(root: string, remote: string, source: string, destination: string, publish: boolean, lease?: string) {
   return git(root, ['-c', `remote.${remote}.mirror=false`, 'push', '--no-follow-tags',
+    ...(lease ? [`--force-with-lease=${destination}:${lease}`] : []),
     ...(publish ? ['--set-upstream'] : []), '--', remote, `${source}:${destination}`], undefined, 120_000);
 }
 
@@ -212,7 +213,9 @@ function knownRemote(info: RepositoryInfo, name: string): string {
   return name;
 }
 
-export function operate(root: string, op: Operation, autoStash = false): Promise<void> {
+export type ConfirmForcePush = (details: { branch: string; remote: string; destination: string; rejected: boolean }) => Promise<boolean>;
+
+export function operate(root: string, op: Operation, autoStash = false, confirmForcePush?: ConfirmForcePush): Promise<void | null> {
   return withRepositoryWrite(root, async () => {
     if (op.kind === 'commit' || op.kind === 'amend') {
       if (op.message !== undefined && (!op.message.trim() || op.message.includes('\0'))) throw new Error('Enter a commit message.');
@@ -272,6 +275,28 @@ export function operate(root: string, op: Operation, autoStash = false): Promise
     const remote = knownRemote(info, op.remote ?? tracking!.remote);
     const destination = tracking?.remoteRef ?? source;
     if (!destination.startsWith('refs/heads/')) throw new Error('Select an upstream branch before pushing.');
-    await pushRef(root, remote, source, destination, !tracking);
+    let rejected = false;
+    if (!op.force) {
+      try {
+        await pushRef(root, remote, source, destination, !tracking);
+        return;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (!confirmForcePush || !tracking || !/\[rejected\].*\((?:non-fast-forward|fetch first)\)/.test(message)) throw error;
+        rejected = true;
+      }
+    }
+    if (!tracking) throw new Error('Force push requires an upstream. Publish the branch first.');
+    const lease = (await git(root, ['show-ref', '--verify', '--hash', info.localUpstreams[selected]]).catch(() => '')).trim();
+    if (!lease) throw new Error('Fetch the upstream branch before force pushing.');
+    if (!confirmForcePush) throw new Error('Force push requires confirmation.');
+    if (!await confirmForcePush({ branch: selected, remote, destination, rejected })) return null;
+    const latest = await readRefs(root);
+    if (latest.info.branchTips[source] !== info.branchTips[source] ||
+        latest.info.localUpstreams[selected] !== info.localUpstreams[selected] ||
+        latest.upstreams.get(selected)?.remote !== remote || latest.upstreams.get(selected)?.remoteRef !== destination) {
+      throw new Error('The branch or its upstream changed. Review it before force pushing.');
+    }
+    await pushRef(root, remote, info.branchTips[source], destination, false, lease);
   });
 }

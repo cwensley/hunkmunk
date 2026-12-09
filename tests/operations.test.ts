@@ -38,6 +38,78 @@ function setup(t: TestContext) {
   return { dir, git, root, bare, identity, write };
 }
 
+test('force push rewrites only the selected upstream and rejects remote changes since fetch', async t => {
+  const { dir, git, root, bare, identity, write } = setup(t);
+  write('file', 'base\n');
+  git(root, 'add', '.');
+  git(root, 'commit', '-qm', 'Base');
+  git(root, 'push', '-qu', 'origin', 'HEAD:release');
+  git(root, 'push', '-q', 'origin', 'HEAD:untouched');
+  const base = git(root, 'rev-parse', 'HEAD');
+  write('file', 'original\n');
+  git(root, 'commit', '-qam', 'Original');
+  await operate(root, { kind: 'push' });
+  write('file', 'rewritten\n');
+  git(root, 'commit', '--amend', '-qam', 'Rewritten');
+  const rewritten = git(root, 'rev-parse', 'HEAD');
+  await assert.rejects(operate(root, { kind: 'push' }));
+  git(root, 'switch', '-qc', 'other', base);
+  const previousRemote = git(bare, 'rev-parse', 'refs/heads/release');
+  let prompts = 0;
+  const decline = async (details: { branch: string; remote: string; destination: string; rejected: boolean }) => {
+    prompts++;
+    assert.deepEqual(details, { branch: 'main', remote: 'origin', destination: 'refs/heads/release', rejected: true });
+    return false;
+  };
+  assert.equal(await operate(root, { kind: 'push', branch: 'main' }, false, decline), null);
+  assert.equal(prompts, 1);
+  assert.equal(git(bare, 'rev-parse', 'refs/heads/release'), previousRemote);
+  assert.equal(await operate(root, { kind: 'push', branch: 'main', force: true }, false, async details => {
+    assert.equal(details.rejected, false);
+    return false;
+  }), null);
+  assert.equal(git(bare, 'rev-parse', 'refs/heads/release'), previousRemote);
+  await assert.rejects(operate(root, { kind: 'push', branch: 'main', force: true }), /requires confirmation/);
+  await assert.rejects(operate(root, { kind: 'push', branch: 'main', force: true }, false, async () => {
+    git(root, 'branch', '-f', 'main', base);
+    return true;
+  }), /branch or its upstream changed/);
+  assert.equal(git(bare, 'rev-parse', 'refs/heads/release'), previousRemote);
+  git(root, 'branch', '-f', 'main', rewritten);
+  // Force-push a branch without switching to it, respecting its differently named upstream.
+  await operate(root, { kind: 'push', branch: 'main' }, false, async details => {
+    assert.equal(details.rejected, true);
+    return true;
+  });
+  assert.equal(git(bare, 'rev-parse', 'refs/heads/release'), rewritten);
+  assert.equal(git(bare, 'rev-parse', 'refs/heads/untouched'), base);
+  assert.equal(git(root, 'branch', '--show-current'), 'other');
+  await operate(root, { kind: 'push', branch: 'main' }, false, async () => {
+    assert.fail('A successful normal push must not prompt for force push.');
+  });
+  git(root, 'remote', 'set-url', 'origin', join(dir, 'missing.git'));
+  await assert.rejects(operate(root, { kind: 'push', branch: 'main' }, false, async () => {
+    assert.fail('An unrelated push failure must not offer a force push.');
+  }), /does not appear to be a git repository/);
+  git(root, 'remote', 'set-url', 'origin', bare);
+  await assert.rejects(operate(root, { kind: 'push', branch: 'other', remote: 'origin', force: true }), /requires an upstream/);
+
+  const peer = join(dir, 'peer');
+  git(dir, 'clone', '-q', '--branch', 'release', bare, peer);
+  identity(peer);
+  writeFileSync(join(peer, 'file'), 'peer update\n');
+  git(peer, 'commit', '-qam', 'Peer update');
+  git(peer, 'push', '-q');
+  const peerTip = git(peer, 'rev-parse', 'HEAD');
+  await assert.rejects(operate(root, { kind: 'push', branch: 'main', force: true }, false, async () => true), /stale info|rejected/);
+  assert.equal(git(bare, 'rev-parse', 'refs/heads/release'), peerTip);
+  git(root, 'fetch', '-q', 'origin');
+  await operate(root, { kind: 'push', branch: 'main', force: true }, false, async () => true);
+  assert.equal(git(bare, 'rev-parse', 'refs/heads/release'), rewritten);
+  git(root, 'update-ref', '-d', 'refs/remotes/origin/release');
+  await assert.rejects(operate(root, { kind: 'push', branch: 'main', force: true }), /Fetch the upstream/);
+});
+
 test('selected branches fast-forward and push only eligible tips to their own upstreams', async t => {
   const { root, dir, bare, git, write } = setup(t);
   git(root, 'commit', '--allow-empty', '-qm', 'base');

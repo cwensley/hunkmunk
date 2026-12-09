@@ -70,6 +70,7 @@ Cleaning resets staged and tracked files to HEAD and permanently deletes untrack
 
 - Click a branch to inspect its tip; double-click a local branch to check it out, or open its folder in a new VS Code window if it is already checked out in a worktree. Double-click a remote branch to use its local tracking branch or create a same-named tracking branch. If several locals track it, choose one.
 - Use the toolbar to fetch, pull, or push. Pull applies to the checkout and requires a fast-forward. A local branch’s context menu can push or publish it without switching your checkout.
+- Choose **Force push … (with lease)** in the toolbar’s **Push** menu or a branch’s context menu after rewriting history. Every force push requires a warning confirmation naming the branch and destination. A normal push rejected for non-fast-forward history offers the same confirmation automatically; cancelling leaves the remote unchanged. It updates only that branch’s configured upstream and refuses if the remote tip differs from your last fetched version. Fetch and review remote changes before retrying a rejected force push.
 - Right-click a remote to fetch it; **Remotes → Fetch All Remotes** runs `git fetch --all`. With multiple remotes, this also appears in the **Fetch** dropdown.
 - **Local branches → New branch…** creates a branch at the current commit; double-click it to check out.
 - The checkout appears first, with its full name and **HEAD** label. **Pin branch / Unpin branch** controls other branches near the top; pins are saved per repository in the workspace.

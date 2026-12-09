@@ -72,6 +72,11 @@ export function Toolbar({
           run: () => branch && execute({ kind: 'push', branch }),
           disabled: busy || !branch,
         },
+        {
+          label: 'Force push ' + branch + ' to ' + info.upstream + ' (with lease)',
+          run: () => branch && execute({ kind: 'push', branch, force: true }),
+          disabled: busy || !branch,
+        },
       ]
     : remotes.map((remote) => ({
         label: 'Publish ' + branch + ' to ' + remote,
@@ -383,6 +388,8 @@ export function Sidebar({
         for (const localName of tracking) {
           sync.push({ label: 'Push ' + localName + ' to ' + ref, disabled: busy,
             run: () => execute({ kind: 'push', branch: localName }) });
+          sync.push({ label: 'Force push ' + localName + ' to ' + ref + ' (with lease)', disabled: busy,
+            run: () => execute({ kind: 'push', branch: localName, force: true }) });
         }
         return tracksCurrent ? [sync, pr, integrate, switches, inspect] : [switches, integrate, sync, pr, inspect];
       }
@@ -400,6 +407,8 @@ export function Sidebar({
           run: () => execute({ kind: 'pull', branch }) });
         sync.push({ label: 'Push ' + branch + ' to ' + upstream, disabled: busy,
           run: () => execute({ kind: 'push', branch }) });
+        sync.push({ label: 'Force push ' + branch + ' to ' + upstream + ' (with lease)', disabled: busy,
+          run: () => execute({ kind: 'push', branch, force: true }) });
         sync.push({ label: 'Push and create PR…', disabled: busy, run: () => pullRequest(branch, undefined, true) },
           { label: 'Create PR…', disabled: busy, run: () => pullRequest(branch) });
       } else {
