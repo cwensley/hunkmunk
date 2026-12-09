@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="208" height="208" viewBox="0 0 240 240" role="img" aria-labelledby="title desc">
+  <title id="title">Hunkmunk</title>
+  <desc id="desc">A striped chipmunk hugs an acorn marked with a tiny branching Git graph.</desc>
+
+  <circle cx="120" cy="120" r="112" fill="#174c4b" stroke="#b9e4ca" stroke-width="5"/>
+  <path d="M39 81l2.5 6.5L48 90l-6.5 2.5L39 99l-2.5-6.5L30 90l6.5-2.5z
+           M192 47l2 7 7 2-7 2-2 7-2-7-7-2 7-2z" fill="#b9e4ca"/>
+  <ellipse cx="120" cy="199" rx="61" ry="6" fill="#103c3c"/>
+
+  <g stroke="#382c30" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round">
+    <!-- The tail curls back on itself, with a pale stripe following its sweep. -->
+    <path fill="#dc8247" d="M111 182c-14 12-41 12-58-3-17-15-18-36-10-49
+      5-9 15-15 17-24 2-7-2-14-9-17 15-4 28 5 31 18 4 17-12 26-11 40
+      1 9 10 14 22 11z"/>
+    <path fill="#ffe0a0" stroke="none" d="M52 174c-10-16-7-30 3-43 10-12 16-21 12-31
+      10 12 3 23-6 36-9 12-14 23-9 38z"/>
+
+    <!-- Far ear, haunch, and foot. -->
+    <path fill="#c16b3f" d="M140 67c1-14 9-24 18-21 9 4 7 18-1 29z"/>
+    <path fill="#ec9a55" d="M129 109c-16 1-38 15-47 32-8 15-9 33-1 46
+      7 10 26 12 43 8 12-3 23-13 26-26l5-43z"/>
+    <path fill="#ffdf9d" stroke="none" d="M138 132c-18 9-24 26-22 43 1 7 6 11 12 12
+      12-5 19-17 20-31l1-20z"/>
+    <path fill="#fff0c6" stroke="none" d="M84 169c3-24 14-37 32-47-12 13-20 28-24 45z"/>
+    <path fill="#784333" stroke="none" d="M94 165c3-18 12-32 24-39-8 12-13 23-16 37z"/>
+    <path fill="#e89552" d="M93 181c3-8 11-11 19-7 6 3 8 10 6 15 11-4 20-1 21 4
+      1 5-6 6-13 6h-22c-9 0-15-7-11-18z"/>
+
+    <!-- A dark eye stripe separates the golden brow from the cream cheek. -->
+    <path fill="#f2a458" d="M103 102c0-12 6-24 16-32-6-11-6-26 1-30 9-5 20 7 23 17
+      15-1 30 6 37 18 3 6 6 9 15 11 8 1 11 5 9 12-2 9-11 14-19 17
+      -5 15-19 25-37 25-19 0-34-10-41-22l-9 1 7-9-8-1z"/>
+    <path fill="#b96351" stroke="none" d="M121 49c5-3 12 5 15 12l-10 5c-4-6-7-14-5-17z"/>
+    <path fill="#865038" stroke="none" d="M108 98c16-6 27-16 42-17 12-1 22 3 31 10
+      -14-3-24 0-36 7-13 8-25 10-37 8l6-5z"/>
+    <path fill="#fff0c6" stroke="none" d="M110 111c15 0 27-3 40-10 14-8 25-9 40-7l11-1
+      c2 9-6 15-18 20-6 16-20 25-37 24-16-1-30-9-36-20l8-1z"/>
+    <path fill="#382c30" stroke="none" d="M194 86c5-1 10 0 11 4 0 4-5 9-9 9-3-1-5-6-4-9z"/>
+    <ellipse cx="166" cy="84" rx="6.5" ry="8" fill="#382c30" stroke="none"/>
+    <circle cx="168" cy="81.5" r="2.3" fill="#fff8df" stroke="none"/>
+    <path d="M158 71q6-4 12-1m9 35q5 4 11-1" fill="none" stroke-width="3"/>
+    <g fill="#bc805f" stroke="none">
+      <circle cx="168" cy="108" r="1.6"/><circle cx="173" cy="112" r="1.6"/><circle cx="163" cy="114" r="1.6"/>
+    </g>
+
+    <!-- The acorn carries a branching three-commit graph. -->
+    <g transform="rotate(16 167 158)">
+      <path fill="#f8c769" d="M144 147h46c1 19-6 31-15 38l-6 8-5-5c-15-4-23-19-20-41z"/>
+      <path d="M167 137q-1-12 7-17" fill="none" stroke-width="6"/>
+      <path fill="#83bd92" d="M140 149c0-12 11-20 26-20 17 0 28 8 28 19
+        0 5-9 7-27 7-17 0-27-2-27-6z"/>
+      <g stroke="#68442f" stroke-width="3" fill="#fff0c6">
+        <path d="M165 178v-16m0 11c0-5 10-4 10-12" fill="none"/>
+        <circle cx="165" cy="178" r="2.8"/><circle cx="165" cy="162" r="2.8"/><circle cx="175" cy="161" r="2.8"/>
+      </g>
+    </g>
+    <path fill="#ec9a55" d="M123 150c5 3 10 5 16 4l10-3c4-1 7 2 5 5 4 1 4 4 1 7
+      -4 4-12 6-19 5-8-1-14-5-17-10"/>
+  </g>
+</svg>
