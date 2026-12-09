@@ -8,17 +8,26 @@ export async function commitDetails(root: string, hash: string): Promise<CommitD
   return { author, authored, committer, committed, message };
 }
 
-export async function snapshotEntries(root: string, hash: string, folder: string): Promise<SnapshotEntry[]> {
-  const output = await git(root, ['ls-tree', '-z', folder ? hash + ':' + folder : hash + '^{tree}']);
+async function directoryEntries(root: string, hash: string, folder: string): Promise<SnapshotEntry[]> {
+  const prefix = folder ? folder + '/' : '';
+  const output = await git(root, ['ls-tree', '-z', hash, '--', ...(prefix ? [prefix] : [])]);
   const entries: SnapshotEntry[] = [];
   for (const record of output.split('\0')) {
     if (!record) continue;
     const tab = record.indexOf('\t');
     const [mode, type, oid] = record.slice(0, tab).split(' ');
     const kind = type === 'tree' ? 'folder' : type === 'commit' ? 'submodule' : mode === '120000' ? 'symlink' : 'file';
-    entries.push({ name: record.slice(tab + 1), kind, oid });
+    entries.push({ name: record.slice(tab + 1 + prefix.length), kind, oid });
   }
   return entries;
+}
+
+export async function snapshotEntries(root: string, hash: string, folder: string, untrackedParent?: string): Promise<SnapshotEntry[]> {
+  if (!untrackedParent) return directoryEntries(root, hash, folder);
+  const [tracked, untracked] = await Promise.all([directoryEntries(root, hash, folder), directoryEntries(root, untrackedParent, folder)]);
+  const entries = new Map(tracked.map(entry => [entry.name, entry]));
+  for (const entry of untracked) entries.set(entry.name, { ...entry, sourceHash: untrackedParent });
+  return [...entries.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export async function snapshotPreview(root: string, hash: string, path: string): Promise<SnapshotPreview> {

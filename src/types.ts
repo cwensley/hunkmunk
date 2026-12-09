@@ -18,6 +18,7 @@ export interface CommitDetails {
 }
 
 export interface SnapshotEntry {
+  sourceHash?: string;
   name: string;
   kind: 'folder' | 'file' | 'symlink' | 'submodule';
   oid: string;
@@ -28,6 +29,13 @@ export interface Submodule {
   path: string;
   initialized: boolean;
 }
+
+export interface StashEntry {
+  index: number;
+  oid: string;
+  message: string;
+}
+export type StashAction = 'apply' | 'pop' | 'rename' | 'delete';
 
 export interface Worktree {
   path: string;

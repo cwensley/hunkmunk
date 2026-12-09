@@ -45,10 +45,12 @@ export async function branchNameError(root: string, branch: string): Promise<str
 
 // Walk only commit IDs until the target is reached. The graph can then load
 // a bounded window in its normal all-branches order, even for a very old tip.
-async function historyOffset(root: string, target: string, limit: number, orderFlag: string): Promise<number> {
-  const scan = spawn('git', ['rev-list', '--all', orderFlag, '--'], {
-    cwd: root, env: gitEnvironment(root), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: 30_000
+async function historyOffset(root: string, target: string, limit: number, orderFlag: string, stashTips: string): Promise<number> {
+  const scan = spawn('git', ['rev-list', '--all', '--stdin', orderFlag, '--'], {
+    cwd: root, env: gitEnvironment(root), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, timeout: 30_000
   });
+  scan.stdin.on('error', () => {}); // The scan may stop as soon as it finds the target.
+  scan.stdin.end(stashTips);
   let errorText = '';
   scan.stderr.setEncoding('utf8').on('data', text => { errorText += text; });
   const finished = new Promise<Error | null>(resolve => {
@@ -69,6 +71,12 @@ async function historyOffset(root: string, target: string, limit: number, orderF
   }
 }
 
+// Only the newest stash is a ref. Supply the remaining reflog entries as
+// additional tips so Git orders and deduplicates them in the same history walk.
+export function stashHistoryTips(root: string): Promise<string> {
+  return git(root, ['stash', 'list', '--no-patch', '--no-notes', '--no-show-signature', '--no-color', '--format=%H']);
+}
+
 export async function lastCommitMessage(root: string): Promise<{ head: string; message: string }> {
   const text = await git(root, ['log', '-1', '--no-show-signature', '--no-notes', '--format=format:%H%x00%B', 'HEAD', '--']);
   const separator = text.indexOf('\0');
@@ -79,11 +87,13 @@ export async function history(root: string, limit: number, target?: string, skip
   if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('Invalid history limit.');
   if (!Number.isSafeInteger(skip) || skip < 0) throw new Error('Invalid history offset.');
   const orderFlag = order === 'topological' ? '--topo-order' : '--date-order';
-  const offset = target ? await historyOffset(root, target, limit, orderFlag) : skip;
+  const stashTips = await stashHistoryTips(root);
+  const offset = target ? await historyOffset(root, target, limit, orderFlag, stashTips) : skip;
   // Branch labels come from the same ref snapshot as the sidebar. Keep Git's
   // other decorations here, including tags peeled to their target commit.
-  const commits = await logRows(root, ['--skip=' + offset, '--all', orderFlag, '--decorate=short',
-    '--decorate-refs-exclude=HEAD', '--decorate-refs-exclude=refs/heads/*', '--decorate-refs-exclude=refs/remotes/*'], limit + 1);
+  const commits = await logRows(root, ['--skip=' + offset, '--all', '--stdin', orderFlag, '--decorate=short',
+    '--decorate-refs-exclude=HEAD', '--decorate-refs-exclude=refs/stash', '--decorate-refs-exclude=refs/heads/*',
+    '--decorate-refs-exclude=refs/remotes/*'], limit + 1, true, stashTips);
   const hasMore = commits.length > limit;
   if (hasMore) commits.pop();
   return { offset, commits, hasMore };
@@ -95,9 +105,9 @@ export function recentHistory(root: string): Promise<Commit[]> {
   return logRows(root, ['HEAD', '--first-parent', '--no-decorate'], 40, false);
 }
 
-async function logRows(root: string, revisions: string[], limit: number, decorations = true): Promise<Commit[]> {
+async function logRows(root: string, revisions: string[], limit: number, decorations = true, input?: string): Promise<Commit[]> {
   const output = await git(root, ['log', ...revisions, '-z',
-    '--no-show-signature', '--no-notes', '--format=%H%x00%P%x00' + (decorations ? '%D' : '') + '%x00%an%x00%cI%x00%s', '-n', String(limit), '--']);
+    '--no-show-signature', '--no-notes', '--format=%H%x00%P%x00' + (decorations ? '%D' : '') + '%x00%an%x00%cI%x00%s', '-n', String(limit), '--'], undefined, undefined, input);
   const fields = output.split('\0');
   const commits: Commit[] = [];
   for (let i = 0; i + 5 < fields.length; i += 6) {
@@ -148,9 +158,10 @@ async function amendBase(root: string, head: string): Promise<string> {
   return await firstParent(root, head) ?? createHash(head.length === 64 ? 'sha256' : 'sha1').update('tree 0\0').digest('hex');
 }
 
-export async function files(root: string, hash: string): Promise<Change[]> {
-  const output = await git(root, ['diff-tree', '--no-commit-id', '-r', '-M', '--name-status', '-z',
-    ...await comparison(root, hash), '--']);
+export async function files(root: string, hash: string, stash = false): Promise<Change[]> {
+  const output = stash
+    ? await git(root, ['stash', 'show', '--include-untracked', '--no-color', '-M', '--name-status', '-z', hash])
+    : await git(root, ['diff-tree', '--no-commit-id', '-r', '-M', '--name-status', '-z', ...await comparison(root, hash), '--']);
   return parseNameStatus(output, 'commit');
 }
 
@@ -214,12 +225,15 @@ async function untrackedDiff(root: string, name: string): Promise<string> {
     ...(content.endsWith('\n') ? [] : ['\\ No newline at end of file'])].join('\n');
 }
 
-export async function diff(root: string, change: Change, hash?: string): Promise<string> {
+export async function diff(root: string, change: Change, hash?: string, untrackedParent?: string): Promise<string> {
   const names = changePaths(change);
   if (change.group === 'commit') {
     if (!hash) throw new Error('Select a commit.');
-    return git(root, ['diff-tree', '--no-commit-id', '-r', '-p', ...diffOptions,
-      ...await comparison(root, hash), '--', ...names], diffLimit);
+    const revisions = await comparison(root, hash);
+    if (untrackedParent && await git(root, ['ls-tree', '-z', untrackedParent, '--', change.path])) {
+      revisions[1] = untrackedParent;
+    }
+    return git(root, ['diff-tree', '--no-commit-id', '-r', '-p', ...diffOptions, ...revisions, '--', ...names], diffLimit);
   }
   if (change.group === 'conflict') return 'This file has a merge conflict. Resolve it in your editor.';
   if (change.status === '??') return change.untrackedDirectory ? 'Untracked repository directory.' : untrackedDiff(root, change.path);

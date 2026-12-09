@@ -1,7 +1,7 @@
 import React, { startTransition, useMemo, useState } from 'react';
-import { branchOrders, type BatchBranchAction, type BranchOrder, type Operation, type RepositoryInfo, type SelectedBranch, type SidebarChange, type SidebarLayout, type Submodule } from '../src/types';
+import { branchOrders, type BatchBranchAction, type BranchOrder, type Operation, type RepositoryInfo, type SelectedBranch, type SidebarChange, type SidebarLayout, type StashAction, type StashEntry, type Submodule } from '../src/types';
 import { buildBranchTree, type BranchNode } from './branchTree';
-import { filterPageSize, filterSidebar, indexSubmodules, indexWorktrees } from './sidebarFilter';
+import { filterPageSize, filterSidebar, indexStashes, indexSubmodules, indexWorktrees, stashTreeLabel } from './sidebarFilter';
 import { BranchStateIcon, MissingUpstream, TrackingCounts, type BranchStatus } from './branchStatus';
 import { useQuery } from './rpc';
 import { PathTree } from './pathTree';
@@ -33,7 +33,8 @@ export function Toolbar({
   copy,
   root,
   refresh,
-}: Actions & { root: string; refresh: () => void }) {
+  newStash,
+}: Actions & { root: string; refresh: () => void; newStash?: MenuItem }) {
   const remotes = info?.remotes ?? [];
   const branch = info?.branch;
   const remoteFetches: MenuItem[] = remotes.map((remote) => ({
@@ -97,6 +98,7 @@ export function Toolbar({
     >
       <strong title={branch || 'Detached HEAD'}>{info ? branch || 'Detached HEAD' : 'Repository'}</strong>
       {info?.upstream && <span title="Tracking branch">{info.upstream}</span>}
+      {newStash && button(newStash.label, [[newStash]])}
       {button('Fetch', [primaryFetch, otherFetches])}
       {button('Pull', [[pullItem]])}
       {button('Push', [pushItems])}
@@ -113,6 +115,7 @@ export function Toolbar({
 }
 
 export function Sidebar({
+  stashes, newStash, editStash, inspectStash, selectedStash,
   createBranch,
   createWorktree,
   openWorktree,
@@ -138,6 +141,11 @@ export function Sidebar({
   setLocal,
   changeCount,
 }: Actions & {
+  stashes?: { value?: StashEntry[]; error?: string };
+  newStash: MenuItem;
+  editStash: (action: StashAction, entry: StashEntry) => void;
+  inspectStash: (entry: StashEntry) => void;
+  selectedStash?: StashEntry;
   root: string;
   createBranch: (tip: string) => void;
   createWorktree: () => void;
@@ -183,11 +191,13 @@ export function Sidebar({
   const sortedTree = useMemo(() => buildBranchTree(info, pins, order, activity?.value), [info, pins, order, activity?.value]);
   const worktreeIndex = useMemo(() => indexWorktrees(worktrees?.value), [worktrees?.value]);
   const submoduleIndex = useMemo(() => indexSubmodules(modules?.value), [modules?.value]);
-  const results = useMemo(() => query ? filterSidebar(sortedTree, worktreeIndex, submoduleIndex, query, limit) : undefined,
-    [sortedTree, worktreeIndex, submoduleIndex, query, limit]);
+  const stashIndex = useMemo(() => indexStashes(stashes?.value), [stashes?.value]);
+  const results = useMemo(() => query ? filterSidebar(sortedTree, worktreeIndex, submoduleIndex, stashIndex, query, limit) : undefined,
+    [sortedTree, worktreeIndex, submoduleIndex, stashIndex, query, limit]);
   const tree = results ?? sortedTree;
   const visibleWorktrees = results?.worktrees ?? worktrees?.value;
   const visibleModules = results?.submodules ?? modules?.value;
+  const visibleStashes = results?.stashes ?? stashes?.value;
   const localNames = useMemo(() => new Set(info?.localBranches), [info]);
   const selection = useMemo(() => new Set([...branchSelection].filter(name => localNames.has(name))), [branchSelection, localNames]);
   const folderCounts = useMemo(() => {
@@ -296,8 +306,9 @@ export function Sidebar({
   const showLocals = !query || !!(tree.leading.length || tree.locals.length);
   const showRemotes = !query || !!tree.remotes.length;
   const showWorktreeSection = !query || !worktrees?.value || !!visibleWorktrees?.length;
+  const showStashes = !query || query === 'stashes' || !!visibleStashes?.length;
   const noMatches = query && info && worktrees?.value && modules?.value && !showWorktreeSection &&
-    !showLocals && !showRemotes && !showHead && !visibleModules?.length;
+    !showLocals && !showRemotes && !showHead && !visibleModules?.length && !showStashes && !!stashes;
   function branchRow(branch: string, label: string, remote?: string) {
     const ref = remote ? remote + '/' + branch : branch;
     const current = !remote && branch === info?.branch;
@@ -531,6 +542,33 @@ export function Sidebar({
                 {!info.remotes.length && <p className="empty">No remotes configured</p>}
               </div>
             </details>}
+            {showStashes && <div className="stash-section"><details className="tree-section" open={nodeOpen('stashes')}>
+              <summary onClick={e => toggleNode(e, 'stashes')}
+                {...menus.bindings('Stashes', [[newStash]])}>
+                Stashes{stashes?.value && <small> · {stashes.value.length}</small>}
+              </summary>
+              {nodeOpen('stashes') && <div className="tree-children">
+                {stashes?.error ? <p role="alert">{stashes.error}</p> : !visibleStashes ? <p className="empty">Loading stashes…</p>
+                  : !visibleStashes.length ? <p className="empty">No stashes</p>
+                  : visibleStashes.map(entry => {
+                    const ref = `stash@{${entry.index}}`;
+                    const inspect = () => inspectStash(entry);
+                    const selected = selectedStash?.index === entry.index && selectedStash.oid === entry.oid;
+                    return <button key={ref} className={'stash-row' + (selected ? ' selected' : '')} aria-pressed={selected}
+                      title={ref + ' · ' + entry.message} onClick={inspect}
+                      {...menus.bindings(ref, [
+                        [{ label: 'Apply stash', run: () => editStash('apply', entry), disabled: busy },
+                          { label: 'Pop stash', run: () => editStash('pop', entry), disabled: busy }],
+                        [{ label: 'Inspect stash', run: inspect }, { label: 'Copy stash reference', run: () => copy(ref) }],
+                        [{ label: 'Rename stash…', run: () => editStash('rename', entry), disabled: busy }],
+                        [{ label: 'Delete stash…', run: () => editStash('delete', entry), disabled: busy }],
+                      ])}>{stashTreeLabel(entry.message)}</button>;
+                  })}
+              </div>}
+            </details>
+              <button className="new-stash" aria-label="New stash" title={newStash.label}
+                disabled={newStash.disabled} onClick={newStash.run}>+</button>
+            </div>}
             {modules?.error && <p role="alert">{modules.error}</p>}
             {!!visibleModules?.length && <details className="tree-section" open={nodeOpen('submodules')}>
               <summary onClick={e => toggleNode(e, 'submodules')}>Submodules</summary>

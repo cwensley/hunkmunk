@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Change, Commit, HistoryOrder, Operation, SidebarChange, SidebarLayout, Submodule } from '../src/types';
+import type { Change, Commit, HistoryOrder, Operation, SidebarChange, SidebarLayout, StashEntry, Submodule } from '../src/types';
 import { CommitMetadata, InspectorTabs, SnapshotBrowser, tabId, type InspectorTab } from './commitInspector';
 import { Diff } from './diff';
 import { PathTree } from './pathTree';
@@ -204,6 +204,12 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
     void rpc('saveSidebar', { root, ...change }).catch(error => setFailure(error.message));
   }
   const [local, setLocalView] = useState(false);
+  const stashes = useQuery('stashes', { root }, revision);
+  const stashesByHash = useMemo(() => {
+    const byHash = new Map<string, StashEntry>();
+    for (const entry of stashes?.value ?? []) if (!byHash.has(entry.oid)) byHash.set(entry.oid, entry);
+    return byHash;
+  }, [stashes?.value]);
   const [amend, setAmend] = useState<AmendSession | null>(null);
   function setLocal(enabled: boolean) {
     setLocalView(enabled);
@@ -251,14 +257,17 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
     : status?.value;
   const commits = history?.page?.commits ?? (preview ? recent?.value : undefined);
   const selected = commits?.find((c) => c.hash === hash) ?? commits?.[0];
-  const files = useQuery('files', !local && inspector === 'Changes' && selected ? { root, hash: selected.hash } : null, revision);
+  const inspectedStash = !local && selected ? stashesByHash.get(selected.hash) : undefined;
+  const untrackedParent = inspectedStash ? selected?.parents[2] : undefined;
+  const files = useQuery('files', !local && inspector === 'Changes' && selected
+    ? { root, hash: selected.hash, stash: !!inspectedStash } : null, revision);
   const entries = local ? localEntries : files?.value;
   const filesError = local ? status?.error || amend?.error || amendStaged?.error : files?.error;
   const file = entries?.find((c) => fileKey(c) === (local ? localFile : histFile)) ?? entries?.[0];
   const patch = useQuery(
     'diff',
     file && file.group !== 'conflict'
-      ? { root, change: file, hash: local ? (file.group === 'staged' ? amendHead : undefined) : selected?.hash }
+      ? { root, change: file, hash: local ? (file.group === 'staged' ? amendHead : undefined) : selected?.hash, untrackedParent }
       : null,
     local ? worktreeRevision : revision,
   );
@@ -358,6 +367,11 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
       void operate(op).catch(() => {});
     },
   };
+  const newStash = {
+    label: 'New stash…',
+    disabled: busy || !info?.value?.head || !status?.value?.length || conflicts.length > 0,
+    run: () => { void run('Stashing changes…', () => rpc('createStash', { root })).catch(() => {}); },
+  };
   const group = (title: string, items: Change[], action?: 'stage' | 'unstage') => (
     <FileGroup
       key={title}
@@ -412,6 +426,16 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
     <div className="workspace" style={{ '--sidebar-width': sidebarWidth + '%' } as React.CSSProperties}>
       <Sidebar
         {...actions}
+        stashes={stashes}
+        selectedStash={inspectedStash}
+        inspectStash={entry => { setInspector('Changes'); reveal(entry.oid); }}
+        newStash={newStash}
+        editStash={(action, entry) => {
+          const labels = { apply: 'Applying stash…', pop: 'Popping stash…', delete: 'Deleting stash…', rename: 'Renaming stash…' };
+          void run(labels[action], () => rpc('editStash', { root, action, entry })).then(() => {
+            if (action === 'apply' || action === 'pop') setLocal(true);
+          }).catch(() => {});
+        }}
         createBranch={tip => { void run('Creating branch…', () => rpc('createLocalBranch', { root, tip })).catch(() => {}); }}
         createWorktree={() => { void run('Creating worktree…', () => rpc('createWorktree', { root })).catch(() => {}); }}
         openWorktree={path => { void rpc('openWorktree', { root, path }).catch(error => setFailure(error.message)); }}
@@ -445,7 +469,7 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
         }
       }}/>
       <main>
-        <Toolbar {...actions} root={root} refresh={refresh} />
+        <Toolbar {...actions} root={root} refresh={refresh} newStash={local ? newStash : undefined} />
         {pending && (
           <div className="working" role="status">
             {pending}
@@ -510,6 +534,7 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
                   >
                     {commits.slice(first, last).map((c, index) => {
                       const i = index + first;
+                      const stash = stashesByHash.get(c.hash);
                       return (
                         <button
                           key={c.hash}
@@ -535,8 +560,8 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
                           <span className="summary">
                             <Graph row={graph.rows[i]} />
                             <span className="commit-text">
-                              <GraphRefs branches={branchesByCommit.get(c.hash)} decorations={c.refs} branchStates={branchStates} />
-                              <span className="subject" title={c.subject}>{c.subject}</span>
+                              <GraphRefs branches={branchesByCommit.get(c.hash)} decorations={c.refs} branchStates={branchStates} stash={stash} />
+                              <span className="subject" title={stash?.message || c.subject}>{stash?.message || c.subject}</span>
                             </span>
                           </span>
                           <span className="author">{c.author}</span>
@@ -562,7 +587,7 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
             />
             {selected && (
               <div className="detail-title">
-                <strong>{selected.subject}</strong>
+                <strong>{inspectedStash?.message || selected.subject}</strong>
                 <small>{detail}</small>
               </div>
             )}
@@ -572,7 +597,7 @@ function Repo({ root, revision, worktreeRevision, refresh, sidebarLayout, order,
           {!local && inspector !== 'Changes' ? (
             !selected ? <p className="empty">Select a commit.</p>
             : inspector === 'Commit' ? <CommitMetadata root={root} commit={selected} reveal={reveal} copy={copy} />
-            : <SnapshotBrowser key={selected.hash} root={root} hash={selected.hash} width={width} divider={fileDivider} />
+            : <SnapshotBrowser key={selected.hash} root={root} hash={selected.hash} untrackedParent={untrackedParent} width={width} divider={fileDivider} />
           ) : <>
           <div className="files" style={{ width: width + '%' }}>
             {filesError ? (

@@ -1,5 +1,5 @@
 import React from 'react';
-import type { RepositoryInfo } from '../src/types';
+import type { RepositoryInfo, StashEntry } from '../src/types';
 import { BranchStateIcon, MissingUpstream, type BranchStatus } from './branchStatus';
 
 interface BranchLabel {
@@ -38,10 +38,10 @@ export function graphBranchLabels(info?: RepositoryInfo) {
   return labels;
 }
 
-export function GraphRefs({ branches = [], decorations, branchStates }: {
-  branches?: BranchLabel[]; decorations: string; branchStates: Map<string, BranchStatus>;
+export function GraphRefs({ branches = [], decorations, branchStates, stash }: {
+  branches?: BranchLabel[]; decorations: string; branchStates: Map<string, BranchStatus>; stash?: StashEntry;
 }) {
-  if (!branches.length && !decorations) return null;
+  if (!branches.length && !decorations && !stash) return null;
   const describe = (branch: BranchLabel) => {
     if (!branch.remote) return branch.text;
     return branch.ref.startsWith('refs/remotes/') ? 'Remote branch: ' + branch.remote
@@ -52,6 +52,7 @@ export function GraphRefs({ branches = [], decorations, branchStates }: {
     return [describe(branch), state?.description, state?.missing].filter(Boolean).join(' · ');
   }), decorations].filter(Boolean).join('\n');
   return <span className="graph-refs" title={tooltip}>
+    {stash && <span className="ref-label" title={stash.message}>{`stash@{${stash.index}}`}</span>}
     {branches.map(branch => {
       const state = branchStates.get(branch.ref);
       return <span key={branch.ref} className="ref-label">

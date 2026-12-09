@@ -8,6 +8,7 @@ import { branchActivity, createLocalBranch, editLocalBranch, localBranchStatus, 
 import { unmergedDeleteTarget } from '../src/types';
 import { applyBranchSelection } from '../src/branchSelection';
 import { withAutoStash } from '../src/autoStash';
+import { createStash, editStash, listStashes } from '../src/stashes';
 import { diff, files, history, lastCommitMessage, mutate } from '../src/git';
 import { snapshotEntries, snapshotPreview } from '../src/commitInspector';
 import { searchCommits } from '../src/commitSearch';
@@ -373,6 +374,108 @@ test('a checkout conflict retains the exact auto-stash and identifies the comple
   });
   assert.equal(git(root, 'branch', '--show-current'), 'topic');
   assert.match(git(root, 'status', '--porcelain'), /UU file/);
+});
+
+test('manual stash inspection, rename, apply and pop preserve the index and untracked files', async t => {
+  const { root, git, write } = setup(t);
+  write('tracked', 'base');
+  git(root, 'add', '.'); git(root, 'commit', '-qm', 'base');
+  assert.deepEqual(await listStashes(root), []);
+  await assert.rejects(createStash(root, ''), /No new stash/);
+  write('tracked', 'index');
+  git(root, 'add', 'tracked');
+  write('tracked', 'working');
+  write('new file', 'untracked');
+  await createStash(root, 'earlier draft');
+  assert.equal(git(root, 'status', '--porcelain'), '');
+  const [older] = await listStashes(root);
+  write('other', 'second'); await createStash(root, 'other draft');
+  const [other, original] = await listStashes(root);
+  await assert.rejects(editStash(root, 'delete', older), /stash list changed/);
+  const changes = await files(root, original.oid, true);
+  const thirdParent = git(root, 'rev-parse', original.oid + '^3');
+  assert.deepEqual(changes.map(c => c.path), ['new file', 'tracked']);
+  assert.match(await diff(root, changes[0], original.oid, thirdParent), /\+untracked/);
+  assert.match(await diff(root, changes[1], original.oid, thirdParent), /\+working/);
+  await editStash(root, 'rename', original, 'renamed draft');
+  const [renamed, preserved] = await listStashes(root);
+  assert.equal(renamed.message, 'renamed draft');
+  assert.equal(preserved.oid, other.oid);
+  assert.equal(git(root, 'show', '-s', '--format=%T %P', renamed.oid), git(root, 'show', '-s', '--format=%T %P', older.oid));
+  assert.deepEqual(await files(root, renamed.oid, true), changes);
+  await editStash(root, 'rename', renamed, 'top entry');
+  const [top, remaining] = await listStashes(root);
+  await editStash(root, 'apply', top);
+  assert.equal(git(root, 'show', ':tracked'), 'index');
+  assert.equal(readFileSync(join(root, 'tracked'), 'utf8'), 'working');
+  assert.equal(readFileSync(join(root, 'new file'), 'utf8'), 'untracked');
+  assert.equal((await listStashes(root)).length, 2);
+  await editStash(root, 'pop', remaining);
+  assert.equal(readFileSync(join(root, 'other'), 'utf8'), 'second');
+  assert.deepEqual(await listStashes(root), [top]);
+  await editStash(root, 'delete', top);
+  assert.deepEqual(await listStashes(root), []);
+});
+
+test('history, targeted pages and search include older stashes and their saved file contents', async t => {
+  const { root, git, write } = setup(t);
+  mkdirSync(join(root, 'docs'));
+  write('docs/tracked', 'base');
+  git(root, 'add', '.'); git(root, 'commit', '-qm', 'base');
+  write('docs/tracked', 'older tracked');
+  write('docs/new [1]', 'older untracked');
+  await createStash(root, 'older stash needle');
+  write('docs/tracked', 'newer tracked');
+  git(root, 'stash', 'push', '-m', 'newer stash');
+  const [newer, older] = await listStashes(root);
+  for (const order of ['date', 'topological'] as const) {
+    const all = (await history(root, 100, undefined, 0, order)).commits;
+    for (const entry of [older, newer]) {
+      assert.equal(all.filter(c => c.hash === entry.oid).length, 1);
+      const window = await history(root, 1, entry.oid, 0, order);
+      assert.equal(window.commits[0].hash, entry.oid);
+      assert.equal(window.offset, all.findIndex(c => c.hash === entry.oid));
+      assert.deepEqual((await history(root, 100, undefined, window.offset + 1, order)).commits, all.slice(window.offset + 1));
+    }
+  }
+  const matches = [];
+  for await (const match of searchCommits(root, 'older stash needle', new AbortController().signal)) matches.push(match.hash);
+  assert.deepEqual(matches, [older.oid]);
+  const parent = git(root, 'rev-parse', older.oid + '^3');
+  const rootEntries = await snapshotEntries(root, older.oid, '', parent);
+  assert.deepEqual(rootEntries.map(e => e.name), ['docs']);
+  const listing = await snapshotEntries(root, older.oid, 'docs', parent);
+  assert.deepEqual(listing.map(e => e.name), ['new [1]', 'tracked']);
+  assert.deepEqual(await snapshotPreview(root, listing[0].sourceHash!, 'docs/new [1]'), { text: 'older untracked' });
+  assert.deepEqual((await files(root, newer.oid, true)).map(c => c.path), ['docs/tracked']);
+  await editStash(root, 'delete', older);
+  assert.ok(!(await history(root, 100)).commits.some(c => c.hash === older.oid));
+});
+
+test('a conflicting pop keeps the selected stash', async t => {
+  const { root, git, write } = setup(t);
+  write('file', 'base'); git(root, 'add', '.'); git(root, 'commit', '-qm', 'base');
+  write('file', 'stashed'); await createStash(root, 'keep on conflict');
+  write('file', 'different'); git(root, 'commit', '-qam', 'new base');
+  const [entry] = await listStashes(root);
+  await assert.rejects(editStash(root, 'pop', entry), /stash was kept/);
+  assert.deepEqual(await listStashes(root), [entry]);
+});
+
+test('auto-stash reapplies its own edits when a linked worktree creates a newer stash', async t => {
+  const { root, dir, git, write } = setup(t);
+  git(root, 'commit', '--allow-empty', '-qm', 'base');
+  const linked = join(dir, 'linked');
+  git(root, 'worktree', 'add', '-qb', 'topic', linked);
+  write('mine', 'mine');
+  await assert.rejects(withAutoStash(root, 'Pull', async () => {
+    assert.equal(existsSync(join(root, 'mine')), false);
+    writeFileSync(join(linked, 'other'), 'theirs');
+    return git(linked, 'stash', 'push', '-u', '-m', 'other worktree');
+  }), /Local changes were reapplied/);
+  assert.equal(readFileSync(join(root, 'mine'), 'utf8'), 'mine');
+  assert.equal(existsSync(join(root, 'other')), false);
+  assert.match(git(root, 'stash', 'list', '-1'), /other worktree/);
 });
 
 test('fetch exposes remote branches, checkout tracks one, and pull permits only fast forwards', async t => {

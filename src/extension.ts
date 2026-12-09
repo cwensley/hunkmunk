@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import * as git from './git';
 import { applyBranchSelection } from './branchSelection';
+import { createStash, editStash, listStashes } from './stashes';
 import { pickCommit } from './commitPicker';
 import { commitDetails, snapshotEntries, snapshotPreview } from './commitInspector';
 import { discard, formerSubmodulePaths, prepareDiscard } from './discard';
@@ -47,6 +48,12 @@ function record(value: unknown): value is Record<string, unknown> {
 function commitHash(value: unknown): string {
   if (typeof value !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value)) throw new Error('Select a valid commit.');
   return value;
+}
+
+function stashEntry(value: unknown) {
+  if (!record(value) || typeof value.index !== 'number' || !Number.isSafeInteger(value.index) || value.index < 0 ||
+    typeof value.message !== 'string') throw new Error('Choose a stash.');
+  return { index: value.index, oid: commitHash(value.oid), message: value.message };
 }
 
 function validPath(value: unknown): value is string {
@@ -198,6 +205,39 @@ export function activate(context: vscode.ExtensionContext) {
       const root = params.root;
       if (typeof root !== 'string' || !allowed.has(root)) throw new Error('Open a repository in this workspace.');
       switch (method) {
+        case 'stashes': return listStashes(root);
+        case 'createStash': {
+          const name = await vscode.window.showInputBox({ title: 'Stash changes in ' + path.basename(root),
+            prompt: 'Save staged, unstaged, and untracked files in this worktree.',
+            placeHolder: 'Stash message (optional)' });
+          if (name === undefined || closed || !allowed.has(root) || !vscode.workspace.isTrusted) return;
+          await createStash(root, name);
+          refresh();
+          return;
+        }
+        case 'editStash': {
+          const entry = stashEntry(params.entry);
+          const action = params.action;
+          const selector = `stash@{${entry.index}}`;
+          let name: string | undefined;
+          if (action === 'rename') {
+            name = await vscode.window.showInputBox({ title: 'Rename ' + selector,
+              prompt: 'The renamed stash will move to the top of the Git stash list.', value: entry.message,
+              validateInput: value => !value.trim() ? 'Enter a stash name.' : undefined });
+            if (name === undefined) return;
+          } else if (action === 'delete') {
+            const answer = await vscode.window.showWarningMessage(`Delete ${selector}?`,
+              { modal: true, detail: `${entry.message}\n${root}\n\nGit will drop these saved changes without applying them.` }, 'Delete Stash');
+            if (answer !== 'Delete Stash') return;
+          } else if (action !== 'apply' && action !== 'pop') throw new Error('Choose a stash action.');
+          if (closed || !allowed.has(root) || !vscode.workspace.isTrusted) return;
+          try {
+            await editStash(root, action, entry, name);
+          } finally {
+            refresh();
+          }
+          return;
+        }
         case 'worktrees': return worktrees(root);
         case 'createWorktree': {
           const input = await promptForWorktree(root);
@@ -266,7 +306,8 @@ export function activate(context: vscode.ExtensionContext) {
         case 'commitDetails': return commitDetails(root, commitHash(params.hash));
         case 'snapshotEntries': {
           if (params.path !== '' && !validPath(params.path)) throw new Error('Select a commit folder.');
-          return snapshotEntries(root, commitHash(params.hash), params.path);
+          return snapshotEntries(root, commitHash(params.hash), params.path,
+            params.untrackedParent === undefined ? undefined : commitHash(params.untrackedParent));
         }
         case 'snapshotPreview': {
           if (!validPath(params.path)) throw new Error('Select a commit file.');
@@ -379,12 +420,12 @@ export function activate(context: vscode.ExtensionContext) {
           return vscode.env.clipboard.writeText(params.text);
         }
         case 'status': return git.status(root);
-        case 'files': return git.files(root, commitHash(params.hash));
+        case 'files': return git.files(root, commitHash(params.hash), params.stash === true);
         case 'diff': {
           const change = changeValue(params.change);
           const hash = change.group === 'commit' || (change.group === 'staged' && params.hash !== undefined)
             ? commitHash(params.hash) : undefined;
-          return git.diff(root, change, hash);
+          return git.diff(root, change, hash, params.untrackedParent === undefined ? undefined : commitHash(params.untrackedParent));
         }
         case 'discard': {
           if (!Array.isArray(params.changes) || !params.changes.length) throw new Error('Select unstaged changes to discard.');

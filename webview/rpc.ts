@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { BatchBranchAction, CommitDetails, SelectedBranch, SnapshotEntry, SnapshotPreview } from '../src/types';
+import type { BatchBranchAction, CommitDetails, SelectedBranch, SnapshotEntry, SnapshotPreview, StashAction, StashEntry } from '../src/types';
 import type { Change, Commit, HistoryOrder, HistoryPage, LocalBranchStatus, Operation, RepositoryInfo, SidebarChange, SidebarLayout, Submodule, Worktree } from '../src/types';
 
 type Root = { root: string };
@@ -7,6 +7,9 @@ type Methods = {
   layoutChanged: [{}, void];
   repos: [{}, { roots: string[]; preferred?: string; historyOrder: HistoryOrder }];
   worktrees: [Root, Worktree[]];
+  stashes: [Root, StashEntry[]];
+  createStash: [Root, void];
+  editStash: [Root & { entry: StashEntry; action: StashAction }, void];
   createWorktree: [Root, void];
   openWorktree: [Root & { path: string }, void];
   deleteWorktree: [Root & { path: string }, void];
@@ -17,7 +20,7 @@ type Methods = {
   recentHistory: [Root, Commit[]];
   findCommit: [Root, string | null];
   commitDetails: [Root & { hash: string }, CommitDetails];
-  snapshotEntries: [Root & { hash: string; path: string }, SnapshotEntry[]];
+  snapshotEntries: [Root & { hash: string; path: string; untrackedParent?: string }, SnapshotEntry[]];
   snapshotPreview: [Root & { hash: string; path: string }, SnapshotPreview];
   history: [Root & { limit: number; target?: string; offset?: number; order: HistoryOrder }, HistoryPage];
   status: [Root, Change[]];
@@ -33,8 +36,8 @@ type Methods = {
   createLocalBranch: [Root & { tip: string }, void];
   editLocalBranch: [Root & { action: 'rename' | 'delete'; branch: string; tip: string }, string[] | null];
   copy: [Root & { text: string }, void];
-  files: [Root & { hash: string }, Change[]];
-  diff: [Root & { change: Change; hash?: string }, string];
+  files: [Root & { hash: string; stash?: boolean }, Change[]];
+  diff: [Root & { change: Change; hash?: string; untrackedParent?: string }, string];
   discard: [Root & { changes: Change[] }, void];
   stage: [Root & { change?: Change; amendHead?: string }, void];
   unstage: [Root & { change?: Change; amendHead?: string }, void];

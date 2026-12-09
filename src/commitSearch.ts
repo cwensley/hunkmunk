@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { gitEnvironment } from './git';
+import { gitEnvironment, stashHistoryTips } from './git';
 
 export interface CommitMatch {
   hash: string;
@@ -13,10 +13,14 @@ export interface CommitMatch {
 export async function* searchCommits(root: string, term: string, signal: AbortSignal): AsyncGenerator<CommitMatch> {
   const query = term.trim().toLowerCase();
   if (!query || signal.aborted) return;
-  const child = spawn('git', ['log', '--all', '--no-patch', '--no-notes', '--no-show-signature', '--no-color',
+  const stashTips = await stashHistoryTips(root);
+  if (signal.aborted) return;
+  const child = spawn('git', ['log', '--all', '--stdin', '--no-patch', '--no-notes', '--no-show-signature', '--no-color',
     '-z', '--format=%H%x00%an%x00%ae%x00%cs%x00%s%x00%B', '--'], {
-    cwd: root, env: gitEnvironment(root), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+    cwd: root, env: gitEnvironment(root), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
   });
+  child.stdin.on('error', () => {}); // Search may be cancelled while writing its tips.
+  child.stdin.end(stashTips);
   const stop = () => { child.kill(); };
   signal.addEventListener('abort', stop, { once: true });
   let stderr = '';

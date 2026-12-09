@@ -69,7 +69,11 @@ With multiple branches selected, right-click any selected branch or **Local bran
 
 To fast-forward one eligible local branch, right-click it and choose **Fast-forward to** followed by its upstream name. Your current checkout stays in place.
 
-Type in **Filter tree…** to search worktrees, local and pinned branches, remotes and their branches, and submodule paths. Matching folders expand while you search. Press **Esc** in the field to clear it and restore your previous layout. For broad searches, choose **Show more matches** to see additional results.
+Expand **Stashes** to see Git’s stash list, newest first. Click a stash to jump to its graph row and open **Changes**. Select a changed file to see its diff, including any untracked files saved in the stash. The **Commit** and **File Tree** tabs work for stashes too. To create a stash, click **+** beside **Stashes** or **New stash…** in the **Local Changes** toolbar. Enter an optional name and press **Enter** to save staged, unstaged, and untracked files in this worktree.
+
+Right-click a stash to **Apply** it and keep the entry, or **Pop** it to remove the entry after its changes have been restored. Both actions restore the saved staging state. A conflict keeps the stash available. **Rename stash…** moves the renamed entry to the top of Git’s list. **Delete stash…** asks for confirmation before dropping it. Linked worktrees share the list and apply entries to their own working files.
+
+Type in **Filter tree…** to search worktrees, branches, remotes, stashes, and submodule paths. Find a stash by its message, hash, or reference such as `stash@{1}`. Matching folders expand while you search. Press **Esc** in the field to clear it and restore your previous layout. For broad searches, choose **Show more matches** to see additional results.
 
 The same menu offers **Rename branch…** and **Delete branch…**. Renaming keeps the branch’s upstream and pin. For a merged branch, confirm **Delete Branch**. For an unmerged branch, the confirmation names the merge target and warns that commits unique to the branch may be lost. Choose **Force Delete Branch** to proceed.
 

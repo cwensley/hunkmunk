@@ -41,12 +41,12 @@ export function CommitMetadata({ root, commit, reveal, copy }: {
 }
 
 type Selection = { path: string; entry: SnapshotEntry };
-type DirectoryProps = { root: string; hash: string; path: string; selected?: string; select: (file: Selection) => void };
+type DirectoryProps = { root: string; hash: string; untrackedParent?: string; path: string; selected?: string; select: (file: Selection) => void };
 
 function SnapshotDirectory(props: DirectoryProps) {
   const { root, hash, path, selected, select } = props;
   const [open, setOpen] = useState<Set<string>>(() => new Set());
-  const listing = useQuery('snapshotEntries', { root, hash, path }, 0);
+  const listing = useQuery('snapshotEntries', { root, hash, path, untrackedParent: props.untrackedParent }, 0);
   if (listing?.error) return <p role="alert">{listing.error}</p>;
   if (!listing?.value) return <p className="empty">Loading folder…</p>;
   if (!listing.value.length) return <p className="empty">Empty folder</p>;
@@ -73,12 +73,14 @@ function SnapshotDirectory(props: DirectoryProps) {
   })}</>;
 }
 
-export function SnapshotBrowser({ root, hash, width, divider }: { root: string; hash: string; width: number; divider: React.ReactNode }) {
+export function SnapshotBrowser({ root, hash, untrackedParent, width, divider }: {
+  root: string; hash: string; untrackedParent?: string; width: number; divider: React.ReactNode;
+}) {
   const [file, select] = useState<Selection>();
-  const result = useQuery('snapshotPreview', file && file.entry.kind !== 'submodule' ? { root, hash, path: file.path } : null, 0);
+  const result = useQuery('snapshotPreview', file && file.entry.kind !== 'submodule' ? { root, hash: file.entry.sourceHash ?? hash, path: file.path } : null, 0);
   return <>
     <div className="files" style={{ width: width + '%' }}>
-      <SnapshotDirectory root={root} hash={hash} path="" selected={file?.path} select={select} />
+      <SnapshotDirectory root={root} hash={hash} untrackedParent={untrackedParent} path="" selected={file?.path} select={select} />
     </div>
     {divider}
     <section className="diff">

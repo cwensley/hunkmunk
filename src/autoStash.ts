@@ -1,8 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { readdir } from 'node:fs/promises';
 import { git } from './git';
-
-const operationFiles = new Set(['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-apply', 'rebase-merge', 'sequencer']);
+import { checkStashWorktree, stashGit, withStashWrite } from './stashes';
 
 export async function withAutoStash(root: string, action: string, work: () => Promise<string>): Promise<void> {
   const dirty = await git(root, ['status', '--porcelain=v1', '-z', '-unormal', '--ignore-submodules=dirty']);
@@ -10,17 +8,15 @@ export async function withAutoStash(root: string, action: string, work: () => Pr
     await work();
     return;
   }
-  const gitDir = (await git(root, ['rev-parse', '--absolute-git-dir'])).trimEnd();
-  if ((await readdir(gitDir)).some(name => operationFiles.has(name))) {
-    throw new Error('Finish or abort the current Git operation before auto-stashing changes.');
-  }
+  await withStashWrite(root, () => stashAndRestore(root, action, work));
+}
 
+async function stashAndRestore(root: string, action: string, work: () => Promise<string>) {
+  await checkStashWorktree(root);
   // The stash stack is shared by linked worktrees. Identify our entry even if
   // another worktree pushes a stash while checkout or pull is running.
   const marker = `Hunkmunk auto-stash before ${action} (${randomUUID()})`;
-  // Stash uses the Git pathspec :/ internally to clear saved untracked files.
-  // These commands take no user-supplied pathspecs.
-  const stash = (...args: string[]) => git(root, ['--no-literal-pathspecs', '-c', 'submodule.recurse=false', 'stash', ...args], undefined, 120_000);
+  const stash = (...args: string[]) => stashGit(root, ...args);
   try {
     await stash('push', '--include-untracked', '--message', marker);
   } catch (error) {
