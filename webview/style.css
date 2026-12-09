@@ -402,6 +402,7 @@ time {
 .commit-message { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .snapshot-text { overflow: auto; margin: 0; padding: 8px; tab-size: 4; font-family: var(--vscode-editor-font-family, monospace); }
 .snapshot-notice { padding: 0 8px; overflow-wrap: anywhere; }
+.submodule-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .files {
   min-width: 0;
 }
@@ -641,6 +642,15 @@ time {
   padding: 4px 6px;
   overflow-wrap: anywhere;
 }
+.remote-heading {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  width: calc(100% - 18px);
+  vertical-align: middle;
+}
+.remote-name { flex: 1; min-width: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .refs button.branch-row {
   display: flex;
   gap: 6px;

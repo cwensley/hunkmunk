@@ -9,12 +9,13 @@ import { ConflictPane, IntegrationControls } from './rebase';
 import { PathTree } from './pathTree';
 import { listShortcut, useFileSelection } from './fileSelection';
 import { layout, visibleHistory, type GraphRow } from './graph';
-import { graphBranchLabels, GraphRefs } from './graphRefs';
+import { graphBranchLabels, graphTagLabels, GraphRefs } from './graphRefs';
 import { describeBranches } from './branchStatus';
 import { historyLimit, useHistory } from './history';
 import { historyScrollTop } from './historyPages';
 import { preferences, remember, rpc, useQuery, type Methods } from './rpc';
 import { Sidebar, Toolbar } from './sidebar';
+import { submoduleActions, type OpenSubmodule } from './submoduleActions';
 import { useMenu, ActionMenu, type Menus } from './menu';
 import { CommitComposer, type AmendSession } from './composer';
 import './style.css';
@@ -120,7 +121,7 @@ function FileGroup({
   onAction: (action: 'stage' | 'unstage', change?: Change | Change[]) => void;
   onDiscard?: (changes: Change[]) => void;
   submodules?: Submodule[];
-  openSubmodule: (path: string) => void;
+  openSubmodule: OpenSubmodule;
   bulkDisabled?: boolean;
   menus: Menus;
   copy: (text: string) => void;
@@ -136,7 +137,7 @@ function FileGroup({
       action ? [{ label: multiple ? `${label} ${files.length} files` : label + ' file', disabled: pending,
         run: () => onAction(action, files) }] : [],
       file && !multiple ? [{ label: 'Show diff', run: () => onSelect(file) },
-        ...(module ? [{ label: 'Open Submodule', run: () => openSubmodule(module.path), disabled: !module.initialized }] : [])] : [],
+        ...(module ? submoduleActions(module, openSubmodule) : [])] : [],
       [{ label: 'Select all files', run: selection.selectAll },
         { label: multiple ? 'Copy file paths' : 'Copy file path', run: () => copy(files.map(item => item.path).join('\n')) }],
       onDiscard ? [{ label: multiple ? `Discard changes to ${files.length} files…` : 'Discard changes…',
@@ -258,9 +259,13 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   const locked = useRef(false);
   const menus = useMenu();
   const info = useQuery('info', { root }, revision);
+  const remoteWebsites = useQuery('remoteWebsites', { root }, revision);
   const branchStatus = useQuery('localBranchStatus', info?.value?.localBranches.length ? { root, head: info.value.head } : null, revision);
   const branchStates = useMemo(() => describeBranches(info?.value, branchStatus?.value), [info?.value, branchStatus?.value]);
   const branchesByCommit = useMemo(() => graphBranchLabels(info?.value), [info?.value]);
+  const tagsByCommit = useMemo(() => graphTagLabels(info?.value), [info?.value]);
+  const refsByCommit = useMemo(() => new Map<string, unknown>([...branchesByCommit, ...tagsByCommit]), [branchesByCommit, tagsByCommit]);
+  const [showTags, setShowTags] = useState(preferences().showTags ?? true);
   const [failure, setFailure] = useState('');
   const [height, setHeight] = useState(preferences().height ?? 53);
   const [width, setWidth] = useState(preferences().width ?? 32);
@@ -278,14 +283,16 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
     ? status?.value && amendStaged?.value && [...amendStaged.value, ...status.value.filter(c => c.group !== 'staged')]
     : status?.value;
   const loaded = history?.page?.commits ?? (preview ? recent?.value : undefined);
-  const commits = useMemo(() => loaded && visibleHistory(loaded, branchesByCommit, historyTarget),
-    [loaded, branchesByCommit, historyTarget]);
+  const commits = useMemo(() => loaded && visibleHistory(loaded, refsByCommit, historyTarget),
+    [loaded, refsByCommit, historyTarget]);
   const selected = commits?.find((c) => c.hash === hash) ?? commits?.[0];
   // Branch names stay distinct even when they point at the same commit.
-  const tips = info?.value?.branchTips;
+  const tips = useMemo(() => info?.value && { ...info.value.branchTips,
+    ...Object.fromEntries(Object.entries(info.value.tags).map(([name, hash]) => ['refs/tags/' + name, hash])),
+  }, [info?.value]);
   const revisions = useMemo(() => revisionKeys.flatMap(key => {
     const oid = key.startsWith('refs/') ? tips?.[key] : key;
-    return oid ? [{ key, oid, label: key.startsWith('refs/') ? key.replace(/^refs\/(heads|remotes)\//, '') : oid.slice(0, 10) }] : [];
+    return oid ? [{ key, oid, label: key.startsWith('refs/') ? key.replace(/^refs\/(heads|remotes|tags)\//, '') : oid.slice(0, 10) }] : [];
   }), [revisionKeys, tips]);
   const pair = !local && revisions.length === 2 ? revisions : undefined;
   const selectedOids = useMemo(() => new Set(revisions.map(r => r.oid)), [revisions]);
@@ -419,16 +426,24 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   function copy(text: string) {
     void rpc('copy', { root, text }).catch((error) => setFailure(error.message));
   }
-  function openSubmodule(path: string) {
-    void rpc('openSubmodule', { root, path }).catch(error => setFailure(error.message));
+  function openSubmodule(path: string, newWindow?: boolean) {
+    void rpc('openSubmodule', { root, path, newWindow }).catch(error => setFailure(error.message));
   }
   const actions = {
     info: info?.value,
+    remoteWebsites: remoteWebsites?.value,
+    openRemote: (remote: string) => {
+      void rpc('openRemoteWebsite', { root, remote }).catch(error => setFailure(error.message));
+    },
     busy: busy || integrating,
     copy,
     menus,
     execute: (op: Operation) => {
       void operate(op).catch(() => {});
+    },
+    pullRequest: (branch: string, remote?: string, push?: boolean, remoteBranch?: boolean) => {
+      void run(push ? 'Pushing and opening PR…' : 'Opening PR…', 'branchPullRequest', { root, branch, remote, push, remoteBranch })
+        .catch(() => {});
     },
   };
   const newStash = {
@@ -443,7 +458,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
       copy={copy}
       title={title}
       entries={items}
-      submodules={action ? modules?.value : undefined}
+      submodules={modules?.value}
       openSubmodule={openSubmodule}
       selected={file}
       pending={busy}
@@ -583,16 +598,26 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
                     void rpc('findCommit', { root }).then(match => { if (match) reveal(match); })
                       .catch(error => setFailure(error.message));
                   }}>Find commit…</button>
-                  <select aria-label="Commit sort order" title="Commit sort order" value={order} onChange={event => {
-                    scrollTop.current = 0;
-                    revealOnLoad.current = historyTarget;
-                    if (!revisionKeys.length) setHash(historyTarget ?? '');
-                    else revealOnLoad.current = revisions.at(-1)?.oid;
-                    setOrder(event.currentTarget.value === 'topological' ? 'topological' : 'date');
-                  }}>
-                    <option value="date">Date order</option>
-                    <option value="topological">Topological order</option>
-                  </select>
+                  <button className="bulk" aria-label="Commit graph options" title="Commit graph options" aria-haspopup="menu"
+                    aria-expanded={menus.menu?.title === 'Commit graph options'}
+                    onClick={event => menus.show(event.currentTarget, 'Commit graph options', [
+                      (['date', 'topological'] as const).map(value => ({
+                        label: value === 'date' ? 'Date order' : 'Topological order',
+                        heading: value === 'date' ? 'Commit order' : undefined,
+                        checked: order === value,
+                        run: () => {
+                          scrollTop.current = 0;
+                          revealOnLoad.current = historyTarget;
+                          if (!revisionKeys.length) setHash(historyTarget ?? '');
+                          else revealOnLoad.current = revisions.at(-1)?.oid;
+                          setOrder(value);
+                        },
+                      })),
+                      [{ label: 'Show tags', checked: showTags, checkRole: 'menuitemcheckbox', run: () => {
+                        setShowTags(!showTags);
+                        remember({ showTags: !showTags });
+                      } }],
+                    ])}>…</button>
                   {preview && <small>First-parent history · Loading all refs…</small>} {historyTarget && <button className="bulk" onClick={() => {
                   revealOnLoad.current = undefined;
                   scrollTop.current = 0;
@@ -656,7 +681,8 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
                           <span className="summary">
                             <Graph row={graph.rows[i]} />
                             <span className="commit-text">
-                              <GraphRefs branches={branchesByCommit.get(c.hash)} decorations={c.refs} branchStates={branchStates} stash={stash} />
+                              <GraphRefs branches={branchesByCommit.get(c.hash)} tags={showTags ? tagsByCommit.get(c.hash) : undefined}
+                                decorations={c.refs} branchStates={branchStates} stash={stash} />
                               <span className="subject" title={stash?.message || c.subject}>{stash?.message || c.subject}</span>
                             </span>
                           </span>
@@ -702,7 +728,8 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
           {!local && inspector !== 'Changes' ? (
             !selected ? <p className="empty">Select a commit.</p>
             : inspector === 'Commit' ? <CommitMetadata root={root} commit={selected} reveal={reveal} copy={copy} />
-            : <SnapshotBrowser key={selected.hash} root={root} hash={selected.hash} untrackedParent={untrackedParent} width={width} divider={fileDivider} menus={menus} copy={copy} reportError={setFailure} />
+            : <SnapshotBrowser key={selected.hash} root={root} hash={selected.hash} untrackedParent={untrackedParent} width={width} divider={fileDivider}
+                menus={menus} copy={copy} reportError={setFailure} submodules={modules?.value} openSubmodule={openSubmodule} />
           ) : <>
           <div className="files" style={{ width: width + '%' }}>
             {filesError ? (

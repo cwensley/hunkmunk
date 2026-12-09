@@ -6,7 +6,7 @@
 
 - Select a commit, then a file in **Changes** to inspect its diff. Scroll down to load older commits. Selecting an old branch reveals its tip; scroll up to load newer history without losing your place. **Back to latest** jumps straight to newest history.
 - **Find commit…** searches across branches by full/partial SHA, author name/email, or subject/body text. Select a result to reveal it; **Search for more matches…** continues beyond the first 50 results.
-- Select a branch or commit, then **⌘-click** (macOS) or **Ctrl-click** (Windows/Linux) another to compare snapshots. The first selection is the base; the second is the target. Select one revision to return to its own changes.
+- Select a branch, tag, or commit, then **⌘-click** (macOS) or **Ctrl-click** (Windows/Linux) another to compare snapshots. The first selection is the base; the second is the target. Select one revision to return to its own changes.
 
 | Tab | Contents |
 | --- | --- |
@@ -16,9 +16,19 @@
 
 Image diffs support PNG, JPEG, GIF, WebP, BMP, ICO, AVIF, and SVG. Use **Side by side** or **Overlay** with adjustable opacity, and switch between fitting the image and its actual size. Each version is limited to 10 MiB; dimensions and file size appear beneath the image. Added and deleted images show the available version.
 
-**Date order** uses commit dates while keeping children above parents. **Topological order** groups parallel development. The workspace remembers your choice.
+The commit graph’s **…** menu contains **Date order**, which uses commit dates while keeping children above parents, and **Topological order**, which groups parallel development. The workspace remembers your choice. **Show tags** toggles tag labels on the graph and remembers the setting for this tab; tags are visible by default.
+
+Expand **Tags** in the history tree to browse lightweight and annotated tags pointing to commits, grouped by slash-separated names. The tree filter also searches tags. Select a tag to reveal its commit, or use its context menu to copy the tag name or commit hash. Tags remain available in the tree when graph tag labels are hidden.
 
 Local and remote labels appear at their commit. A local branch and upstream sharing a tip use one label; hover over its cloud for the full upstream name. Different tips have separate labels. The sidebar’s standalone **HEAD** node appears only when detached.
+
+## Push and create a PR
+
+The toolbar and each remote’s context menu offer **Open on GitHub**; with several remotes, choose one from the toolbar’s menu. This opens the remote repository’s home page using its fetch URL. GitLab, Bitbucket, and Azure Repos remotes show their provider’s name instead.
+
+Right-click a local branch and choose **Push and create PR…**, or **Publish to <remote> and create PR…** for a branch without an upstream. After a successful push, Hunkmunk opens the PR form in your browser with the remote branch selected. Finish choosing the target branch and submitting the PR there. These actions are also in the toolbar’s **Push** menu.
+
+**Create PR…** opens the form without pushing for a local branch with an upstream or a remote branch. Links use the remote’s push URL and support GitHub, GitLab (including hosts named `gitlab.*`), Bitbucket Cloud, and Azure Repos. Unsupported remotes report an error before pushing. A remote with multiple push URLs needs a separate remote for the intended PR destination.
 
 ## Files, staging, and commits
 
@@ -148,7 +158,7 @@ Restoration is attempted even if switching or pulling fails. If restoration conf
 - **Create Worktree…** on the heading: choose an available local branch or create one from the current commit, then accept the sibling folder or enter a new/empty folder path.
 - **Delete Worktree…** on a linked entry: review and confirm its path. Git removes its folder, **including ignored files**, but keeps its branch. Missing folders have their registration removed. Main, current, and locked worktrees are protected; Git checks for uncommitted changes.
 
-**Submodules** appears below Remotes, grouped by path, with folder expansion saved per repository. Double-click an initialized submodule to open a separate Hunkmunk tab. **Open Submodule** on a staged/unstaged submodule opens or focuses that tab. Uninitialized entries are dimmed.
+**Submodules** appears below Remotes, grouped by path, with folder expansion saved per repository. Double-click an initialized submodule to open a separate Hunkmunk tab. Submodule context menus in the sidebar, changed-file lists, and File Tree offer **Open Submodule** for that tab and **Open in New Window** to open its folder in a new VS Code window. File Tree’s submodule preview also has these buttons. Both open the current local checkout, including when viewing an older commit. Uninitialized or unavailable submodules cannot be opened.
 
 ## Window placement and operation output
 

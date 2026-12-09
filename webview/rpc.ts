@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { RemoteWebsite } from '../src/types';
 import type { ConflictChoice, ConflictVersions, RebaseAction, IntegrationResult, IntegrationState } from '../src/types';
 import type { BatchBranchAction, CommitDetails, SelectedBranch, SnapshotEntry, SnapshotPreview, StashAction, StashEntry } from '../src/types';
 import type { DiffPreview, Change, Commit, HistoryOrder, HistoryPage, LocalBranchStatus, Operation, RepositoryInfo, LayoutChange, RepositoryLayout, Submodule, Worktree } from '../src/types';
@@ -26,7 +27,7 @@ export type Methods = {
   openWorktree: [Root & { path: string }, void];
   deleteWorktree: [Root & { path: string }, void];
   submodules: [Root, Submodule[]];
-  openSubmodule: [Root & { path: string }, void];
+  openSubmodule: [Root & { path: string; newWindow?: boolean }, void];
   setHistoryOrder: [Root & { order: HistoryOrder }, void];
   selectRepository: [Root, void];
   recentHistory: [Root, Commit[]];
@@ -38,6 +39,8 @@ export type Methods = {
   history: [Root & { limit: number; target?: string; offset?: number; order: HistoryOrder }, HistoryPage];
   status: [Root, Change[]];
   info: [Root, RepositoryInfo];
+  remoteWebsites: [Root, Record<string, RemoteWebsite>];
+  openRemoteWebsite: [Root & { remote: string }, void];
   localBranchStatus: [Root & { head: string | null }, Record<string, LocalBranchStatus>];
   branchActivity: [Root & { order: 'recent' | 'commit' }, Record<string, number>];
   lastCommitMessage: [Root, { head: string; message: string }];
@@ -45,6 +48,7 @@ export type Methods = {
   repositoryLayout: [Root, RepositoryLayout];
   saveLayout: [Root & LayoutChange, void];
   operate: [Root & { op: Operation }, void];
+  branchPullRequest: [Root & { branch: string; remote?: string; push?: boolean; remoteBranch?: boolean }, void];
   selectedBranchAction: [Root & { action: BatchBranchAction; branches: SelectedBranch[] }, { pins?: string[]; error?: string } | null];
   createLocalBranch: [Root & { tip: string }, void];
   editLocalBranch: [Root & { action: 'rename' | 'delete'; branch: string; tip: string }, string[] | null];
@@ -62,6 +66,7 @@ type Preferences = {
   drafts?: Record<string, { summary: string; body: string }>;
   height?: number;
   width?: number;
+  showTags?: boolean;
 };
 declare function acquireVsCodeApi(): {
   postMessage(message: unknown): void;

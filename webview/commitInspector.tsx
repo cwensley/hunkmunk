@@ -1,9 +1,10 @@
 import { StatusMessage } from './statusMessages';
 import React, { useState } from 'react';
-import type { Commit, SnapshotEntry } from '../src/types';
+import type { Commit, SnapshotEntry, Submodule } from '../src/types';
 import { rpc, useQuery } from './rpc';
 import { listShortcut } from './fileSelection';
 import type { Menus } from './menu';
+import { submoduleActions, type OpenSubmodule } from './submoduleActions';
 
 const tabs = ['Changes', 'Commit', 'File Tree'] as const;
 export type InspectorTab = typeof tabs[number];
@@ -44,7 +45,8 @@ export function CommitMetadata({ root, commit, reveal, copy }: {
 }
 
 type Selection = { path: string; entry: SnapshotEntry };
-type DirectoryProps = { root: string; hash: string; untrackedParent?: string; path: string; all: boolean; selected?: string; select: (file: Selection) => void };
+type SubmoduleProps = { submodules?: Submodule[]; openSubmodule: OpenSubmodule };
+type DirectoryProps = SubmoduleProps & { menus: Menus; root: string; hash: string; untrackedParent?: string; path: string; all: boolean; selected?: string; select: (file: Selection) => void };
 
 function SnapshotDirectory(props: DirectoryProps) {
   const { root, hash, path, all, selected, select } = props;
@@ -69,14 +71,16 @@ function SnapshotDirectory(props: DirectoryProps) {
       </details>;
     }
     return <div className={'file-row' + (all || selected === child ? ' selected' : '')} key={child}>
-      <button className="file" title={child} aria-pressed={all || selected === child} onClick={() => select({ path: child, entry })}>
+      <button className="file" title={child} aria-pressed={all || selected === child} onClick={() => select({ path: child, entry })}
+        {...(entry.kind === 'submodule' && props.menus.bindings(child, [submoduleActions(
+          props.submodules?.find(module => module.path === child) ?? { path: child, initialized: false }, props.openSubmodule)]))}>
         {entry.name}{entry.kind === 'submodule' && <small>Submodule</small>}{entry.kind === 'symlink' && <small>Symlink</small>}
       </button>
     </div>;
   })}</>;
 }
 
-export function SnapshotBrowser({ root, hash, untrackedParent, width, divider, menus, copy, reportError }: {
+export function SnapshotBrowser({ root, hash, untrackedParent, width, divider, menus, copy, reportError, submodules, openSubmodule }: SubmoduleProps & {
   menus: Menus; copy: (text: string) => void; reportError: (message: string) => void;
   root: string; hash: string; untrackedParent?: string; width: number; divider: React.ReactNode;
 }) {
@@ -95,13 +99,20 @@ export function SnapshotBrowser({ root, hash, untrackedParent, width, divider, m
       }} {...menus.bindings('File Tree', [[{ label: 'Select all files', run: () => selectAll(true) },
         ...(all ? [{ label: 'Copy file paths', run: copySelection }] : [])]])}>
       <SnapshotDirectory root={root} hash={hash} untrackedParent={untrackedParent} path="" all={all} selected={file?.path}
+        menus={menus} submodules={submodules} openSubmodule={openSubmodule}
         select={entry => { selectAll(false); select(entry); }} />
     </div>
     {divider}
     <section className="diff">
       {file && <div className="pane-title"><strong title={file.path}>{file.path}</strong></div>}
       {!file ? <p className="empty">Select a file to see its contents at this commit.</p>
-        : file.entry.kind === 'submodule' ? <p className="snapshot-notice">Submodule commit <code>{file.entry.oid}</code></p>
+        : file.entry.kind === 'submodule' ? <div className="snapshot-notice">
+          <p>Submodule commit <code>{file.entry.oid}</code></p>
+          <div className="submodule-actions">
+            {submoduleActions(submodules?.find(module => module.path === file.path) ?? { path: file.path, initialized: false }, openSubmodule)
+              .map(item => <button key={item.label} disabled={item.disabled} onClick={item.run}>{item.label}</button>)}
+          </div>
+        </div>
         : result?.error ? <StatusMessage message={result.error} />
         : !result?.value ? <p className="empty">Loading file…</p>
         : 'notice' in result.value ? <p className="empty">{result.value.notice}</p>

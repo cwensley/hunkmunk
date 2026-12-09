@@ -12,7 +12,7 @@ import { createStash, editStash, listStashes } from '../src/stashes';
 import { diff, files, history, lastCommitMessage, mutate } from '../src/git';
 import { snapshotEntries, snapshotPreview } from '../src/commitInspector';
 import { searchCommits } from '../src/commitSearch';
-import { graphBranchLabels } from '../webview/graphRefs';
+import { graphBranchLabels, graphTagLabels } from '../webview/graphRefs';
 import { buildBranchTree } from '../webview/branchTree';
 import { historyPageRequest, mergeHistoryPage } from '../webview/historyPages';
 import { canSelectMergedBranch, describeBranches } from '../webview/branchStatus';
@@ -592,13 +592,31 @@ test('graph labels pair only exact upstreams at the same tip and retain tags and
     { ref: 'refs/heads/main', text: 'HEAD → main', remote: 'origin/release/base' },
     { ref: 'refs/remotes/origin/extra', text: 'origin/extra', remote: 'origin/extra' },
   ]);
-  assert.equal((await history(root, 1)).commits[0].refs, 'tag: v1');
+  assert.deepEqual(graphTagLabels(await repositoryInfo(root)).get(base), ['v1']);
+  assert.equal((await history(root, 1)).commits[0].refs, '');
   git(root, 'commit', '--allow-empty', '-qm', 'ahead');
   const ahead = git(root, 'rev-parse', 'HEAD');
   git(root, 'switch', '-q', '--detach', base);
   labels = graphBranchLabels(await repositoryInfo(root));
   assert.deepEqual(labels.get(ahead), [{ ref: 'refs/heads/main', text: 'main' }]);
   assert.deepEqual(labels.get(base)?.map(label => label.text), ['HEAD', 'origin/extra', 'origin/release/base']);
+});
+
+test('tag refs resolve lightweight, annotated and nested tags to commits and skip non-commit tags', async t => {
+  const { root, git } = setup(t);
+  git(root, 'commit', '--allow-empty', '-qm', 'tagged commit');
+  const hash = git(root, 'rev-parse', 'HEAD');
+  git(root, 'tag', 'release/v1');
+  git(root, 'tag', '-a', 'v2,preview', '-m', 'annotated');
+  git(root, 'tag', '-a', 'nested', 'v2,preview', '-m', 'nested');
+  git(root, 'tag', 'tree', 'HEAD^{tree}');
+  git(root, 'tag', '-a', 'annotated-tree', 'HEAD^{tree}', '-m', 'tree');
+  const info = await repositoryInfo(root);
+  assert.deepEqual({ ...info.tags }, { nested: hash, 'release/v1': hash, 'v2,preview': hash });
+  assert.deepEqual(graphTagLabels(info).get(hash), ['nested', 'release/v1', 'v2,preview']);
+  assert.ok(!Object.keys(info.branchTips).some(ref => ref.startsWith('refs/tags/')));
+  git(root, 'tag', '-d', 'release/v1');
+  assert.equal((await repositoryInfo(root)).tags['release/v1'], undefined);
 });
 
 test('branch tree orders pins, nested branches and remotes by name, checkout history or tip date', async t => {

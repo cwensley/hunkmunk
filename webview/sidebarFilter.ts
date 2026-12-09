@@ -57,13 +57,15 @@ export function filterSidebar(tree: ReturnType<typeof buildBranchTree>, worktree
   submodules: ReturnType<typeof indexSubmodules>, stashes: ReturnType<typeof indexStashes>, query: string, limit = filterPageSize) {
   const localPage = { remaining: limit, more: false };
   const remotePage = { remaining: limit, more: false };
+  const tagPage = { remaining: limit, more: false };
   const localQuery = query === 'local branches' ? '' : query;
   const leading = matchingNodes(tree.leading, localQuery, localPage);
   const locals = matchingNodes(tree.locals, localQuery, localPage);
   const remotes = matchingNodes(tree.remotes, query === 'remotes' ? '' : query, remotePage);
+  const tags = matchingNodes(tree.tags, query === 'tags' ? '' : query, tagPage);
   const wt = matchingEntries(worktrees, query === 'worktrees' ? '' : query, limit);
   const mods = matchingEntries(submodules, query === 'submodules' ? '' : query, limit);
   const saved = matchingEntries(stashes, query === 'stashes' ? '' : query, limit);
-  return { leading, locals, remotes, worktrees: wt.entries, submodules: mods.entries, stashes: saved.entries,
-    more: localPage.more || remotePage.more || wt.more || mods.more || saved.more };
+  return { leading, locals, remotes, tags, worktrees: wt.entries, submodules: mods.entries, stashes: saved.entries,
+    more: localPage.more || remotePage.more || tagPage.more || wt.more || mods.more || saved.more };
 }

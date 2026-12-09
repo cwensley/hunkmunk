@@ -38,10 +38,20 @@ export function graphBranchLabels(info?: RepositoryInfo) {
   return labels;
 }
 
-export function GraphRefs({ branches = [], decorations, branchStates, stash }: {
-  branches?: BranchLabel[]; decorations: string; branchStates: Map<string, BranchStatus>; stash?: StashEntry;
+export function graphTagLabels(info?: RepositoryInfo) {
+  const labels = new Map<string, string[]>();
+  for (const [name, hash] of Object.entries(info?.tags ?? {})) {
+    const group = labels.get(hash);
+    if (group) group.push(name);
+    else labels.set(hash, [name]);
+  }
+  return labels;
+}
+
+export function GraphRefs({ branches = [], tags = [], decorations, branchStates, stash }: {
+  branches?: BranchLabel[]; tags?: string[]; decorations: string; branchStates: Map<string, BranchStatus>; stash?: StashEntry;
 }) {
-  if (!branches.length && !decorations && !stash) return null;
+  if (!branches.length && !tags.length && !decorations && !stash) return null;
   const describe = (branch: BranchLabel) => {
     if (!branch.remote) return branch.text;
     return branch.ref.startsWith('refs/remotes/') ? 'Remote branch: ' + branch.remote
@@ -50,7 +60,7 @@ export function GraphRefs({ branches = [], decorations, branchStates, stash }: {
   const tooltip = [...branches.map(branch => {
     const state = branchStates.get(branch.ref);
     return [describe(branch), state?.description, state?.missing].filter(Boolean).join(' · ');
-  }), decorations].filter(Boolean).join('\n');
+  }), ...tags.map(name => 'Tag: ' + name), decorations].filter(Boolean).join('\n');
   return <span className="graph-refs" title={tooltip}>
     {stash && <span className="ref-label" title={stash.message}>{`stash@{${stash.index}}`}</span>}
     {branches.map(branch => {
@@ -62,6 +72,7 @@ export function GraphRefs({ branches = [], decorations, branchStates, stash }: {
         {branch.text}
       </span>;
     })}
+    {tags.map(name => <span key={name} className="ref-label tag-label" title={'Tag: ' + name}><span aria-hidden="true">◇ </span>{name}</span>)}
     {decorations && <span className="ref-label">{decorations}</span>}
   </span>;
 }

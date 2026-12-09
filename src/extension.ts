@@ -6,6 +6,8 @@ import * as git from './git';
 import { resetBranch, type ResetMode } from './branchTarget';
 import { OperationLog } from './operationLog';
 import { hideApplication } from './nativeApplication';
+import { openBranchPullRequest } from './pullRequests';
+import { remoteWebsite, remoteWebsites } from './remoteWebsites';
 import { conflictVersions, integrationState, resumeMerge, startMerge, resolveConflict, resumeRebase, startRebase } from './rebase';
 import { applyBranchSelection } from './branchSelection';
 import { createStash, editStash, listStashes } from './stashes';
@@ -375,7 +377,11 @@ export function activate(context: vscode.ExtensionContext) {
         case 'openSubmodule': {
           if (!validPath(params.path)) throw new Error('Select a submodule.');
           const child = await openableSubmodule(root, params.path);
-          if (!closed && allowed.has(root)) await openRemembered(child, view.viewColumn);
+          if (!closed && allowed.has(root) && vscode.workspace.isTrusted) {
+            if (params.newWindow === true) {
+              await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(child), { forceNewWindow: true });
+            } else await openRemembered(child, view.viewColumn);
+          }
           return;
         }
         case 'selectRepository': return context.workspaceState.update('selectedRepository', root);
@@ -429,6 +435,16 @@ export function activate(context: vscode.ExtensionContext) {
           return git.history(root, limit, params.target === undefined ? undefined : commitHash(params.target), params.offset, historyOrder(params.order));
         }
         case 'info': return repositoryInfo(root);
+        case 'remoteWebsites': return remoteWebsites(root);
+        case 'openRemoteWebsite': {
+          if (typeof params.remote !== 'string') throw new Error('Select a remote.');
+          const website = await remoteWebsite(root, params.remote);
+          if (!closed && allowed.has(root) && vscode.workspace.isTrusted &&
+              !await vscode.env.openExternal(vscode.Uri.parse(website.url))) {
+            throw new Error('Could not open the remote repository in your browser.');
+          }
+          return;
+        }
         case 'localBranchStatus': return localBranchStatus(root, params.head === null ? null : commitHash(params.head));
         case 'branchActivity': {
           if (params.order !== 'recent' && params.order !== 'commit') throw new Error('Invalid branch activity order.');
@@ -438,6 +454,14 @@ export function activate(context: vscode.ExtensionContext) {
         case 'amendStaged': return git.amendStaged(root, commitHash(params.head));
         case 'operate': return operate(root, operationValue(params.op),
           vscode.workspace.getConfiguration('hunkmunk', vscode.Uri.file(root)).get<boolean>('autoStash', false));
+        case 'branchPullRequest': {
+          if (typeof params.branch !== 'string' || (params.remote !== undefined && typeof params.remote !== 'string')) {
+            throw new Error('Select a branch and remote.');
+          }
+          return openBranchPullRequest(root, { branch: params.branch, remote: params.remote,
+            push: params.push === true, remoteBranch: params.remoteBranch === true },
+          async url => !closed && allowed.has(root) && vscode.workspace.isTrusted && await vscode.env.openExternal(vscode.Uri.parse(url)));
+        }
         case 'selectedBranchAction': {
           const action = params.action;
           if ((action !== 'delete' && action !== 'fastForward' && action !== 'push') ||

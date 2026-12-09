@@ -4,7 +4,7 @@ import type { RepositoryInfo } from '../src/types';
 import { buildBranchTree } from '../webview/branchTree';
 import { filterSidebar, indexStashes, indexSubmodules, indexWorktrees, stashTreeLabel } from '../webview/sidebarFilter';
 
-const info: RepositoryInfo = { head: null, branch: null, upstream: null, localUpstreams: {}, branchTips: {},
+const info: RepositoryInfo = { head: null, branch: null, upstream: null, localUpstreams: {}, branchTips: {}, tags: {},
   localBranches: ['Release/Pinned', 'Release/One', 'Release/Two', 'main'], remotes: ['Origin', 'Empty'],
   remoteBranches: [{ remote: 'Origin', branch: 'Release/One' }, { remote: 'Origin', branch: 'main' }] };
 const tree = buildBranchTree(info, new Set(['Release/Pinned']), 'reverse');
@@ -51,6 +51,20 @@ test('broad queries page each section independently and can reach all results', 
   const rest = filterSidebar(tree, wt, mods, stashes, 'release', 3);
   assert.equal(rest.locals[0].children?.length, 2);
   assert.equal(rest.more, false);
+});
+
+test('tag filtering matches full names, preserves folders, and pages independently of branches', () => {
+  const tagged = buildBranchTree({ ...info, tags: { 'Release/v1': 'a', 'Release/v2': 'b', other: 'c' } }, new Set(), 'alphabetical');
+  const first = filterSidebar(tagged, wt, mods, stashes, 'release/', 1);
+  assert.equal(first.tags[0].label, 'Release');
+  assert.deepEqual(first.tags[0].children?.map(node => node.name), ['Release/v1']);
+  assert.equal(first.more, true);
+  const all = filterSidebar(tagged, wt, mods, stashes, 'tags');
+  assert.deepEqual(all.tags.map(node => node.label), ['other', 'Release']);
+  assert.equal(all.locals.length, 0);
+  assert.equal(all.more, false);
+  assert.equal(filterSidebar(tagged, wt, mods, stashes, 'release/v2').tags[0].children?.[0].name, 'Release/v2');
+  assert.equal(filterSidebar(tagged, wt, mods, stashes, 'missing').tags.length, 0);
 });
 
 test('a nested checkout appears once, before pins and folders, and follows the filter and checkout', () => {

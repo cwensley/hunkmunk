@@ -8,15 +8,22 @@ interface Tracking {
 }
 
 async function readRefs(root: string): Promise<{ info: RepositoryInfo; upstreams: Map<string, Tracking> }> {
-  const [branchText, remoteText, refText] = await Promise.all([
+  const [branchText, remoteText, refText, tagText] = await Promise.all([
     git(root, ['branch', '--show-current']),
     git(root, ['remote']),
     git(root, ['for-each-ref', '--sort=refname', '--format=%(refname)%00%(symref)%00%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(objectname)',
-      'refs/heads/', 'refs/remotes/'])
+      'refs/heads/', 'refs/remotes/']),
+    git(root, ['for-each-ref', '--sort=refname', '--format=%(refname:strip=2)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)', 'refs/tags/']),
   ]);
   const branch = branchText.trimEnd() || null;
   const remotes = remoteText.split('\n').filter(Boolean);
-  const info: RepositoryInfo = { head: null, branch, remotes, upstream: null, localBranches: [], remoteBranches: [], localUpstreams: Object.create(null), branchTips: Object.create(null) };
+  const info: RepositoryInfo = { head: null, branch, remotes, upstream: null, localBranches: [], remoteBranches: [], localUpstreams: Object.create(null), branchTips: Object.create(null), tags: Object.create(null) };
+  for (const line of tagText.split('\n').filter(Boolean)) {
+    const [name, type, oid, peeledType, peeled] = line.split('\0');
+    const commit = type === 'commit' ? oid : peeledType === 'commit' ? peeled
+      : peeledType === 'tag' ? (await git(root, ['rev-parse', '--verify', 'refs/tags/' + name + '^{commit}']).catch(() => '')).trim() : '';
+    if (commit) info.tags[name] = commit;
+  }
   const upstreams = new Map<string, Tracking>();
   // A remote name can contain a slash, so match the longest prefix first.
   const byLength = [...remotes].sort((a, b) => b.length - a.length);

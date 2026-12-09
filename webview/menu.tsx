@@ -6,6 +6,7 @@ export type MenuItem = {
   disabled?: boolean;
   heading?: string;
   checked?: boolean;
+  checkRole?: 'menuitemradio' | 'menuitemcheckbox';
 };
 type Menu = { x: number; y: number; title: string; groups: MenuItem[][]; anchor: HTMLElement };
 export function useMenu() {
@@ -92,7 +93,7 @@ export function ActionMenu({ control }: { control: Menus }) {
             {group.map(item => (
               <button
                 key={item.label}
-                role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+                role={item.checked === undefined ? 'menuitem' : item.checkRole ?? 'menuitemradio'}
                 aria-checked={item.checked}
                 disabled={item.disabled}
                 onClick={() => {

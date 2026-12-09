@@ -69,5 +69,6 @@ export function buildBranchTree(info: RepositoryInfo | undefined, pins: Set<stri
     const children = tree(names, 'refs/remotes/' + name + '/', name + '/');
     return { name, label: name, rank: children[0]?.rank ?? -Infinity, children, searchName: name.toLowerCase() };
   }).sort(compare);
-  return { locals, leading, remotes };
+  const tags = tree(Object.keys(info?.tags ?? {}), 'refs/tags/');
+  return { locals, leading, remotes, tags };
 }

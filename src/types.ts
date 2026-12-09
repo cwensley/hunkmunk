@@ -68,11 +68,17 @@ export type DiffPreview = { kind: 'text'; patch: string } | {
   kind: 'image'; before: ImageVersion | null; after: ImageVersion | null;
 };
 
+export interface RemoteWebsite {
+  url: string;
+  provider: 'GitHub' | 'GitLab' | 'Bitbucket' | 'Azure Repos';
+}
+
 export interface RepositoryInfo {
   head: string | null;
   branch: string | null;
   upstream: string | null;
   branchTips: Record<string, string>;
+  tags: Record<string, string>; // Tag name to peeled commit; excludes tags pointing to trees or blobs.
   localBranches: string[];
   localUpstreams: Record<string, string>; // Local branch name to fully qualified upstream ref.
   remoteBranches: { remote: string; branch: string }[];

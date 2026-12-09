@@ -100,11 +100,10 @@ export async function history(root: string, limit: number, target?: string, skip
   const orderFlag = order === 'topological' ? '--topo-order' : '--date-order';
   const stashes = await stashHistory(root);
   const offset = target ? await historyOffset(root, target, limit, orderFlag, stashes.revisions) : skip;
-  // Branch labels come from the same ref snapshot as the sidebar. Keep Git's
-  // other decorations here, including tags peeled to their target commit.
+  // Branch and tag labels come from the same ref snapshot as the sidebar.
   const commits = await logRows(root, ['--skip=' + offset, '--all', '--stdin', orderFlag, '--decorate=short',
     '--decorate-refs-exclude=HEAD', '--decorate-refs-exclude=refs/stash', '--decorate-refs-exclude=refs/heads/*',
-    '--decorate-refs-exclude=refs/remotes/*'], limit + 1, true, stashes.revisions);
+    '--decorate-refs-exclude=refs/remotes/*', '--decorate-refs-exclude=refs/tags/*'], limit + 1, true, stashes.revisions);
   const hasMore = commits.length > limit;
   if (hasMore) commits.pop();
   for (const commit of commits) {
