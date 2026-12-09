@@ -1,6 +1,7 @@
 import { StatusMessage } from './statusMessages';
 import React, { startTransition, useMemo, useState } from 'react';
 import { branchOrders, type BatchBranchAction, type BranchOrder, type Operation, type RepositoryInfo, type SelectedBranch, type LayoutChange, type RepositoryLayout, type StashAction, type StashEntry, type Submodule } from '../src/types';
+import { branchDestination, pushLabel, pullLabel } from './branchMenuLabels';
 import { buildBranchTree, type BranchNode } from './branchTree';
 import { filterPageSize, filterSidebar, indexStashes, indexSubmodules, indexWorktrees, stashTreeLabel } from './sidebarFilter';
 import { BranchStateIcon, canSelectMergedBranch, MissingUpstream, TrackingCounts, type BranchStatus } from './branchStatus';
@@ -47,6 +48,7 @@ export function Toolbar({
 }: Actions & { root: string; refresh: () => void; clean: () => void; newStash?: MenuItem }) {
   const remotes = info?.remotes ?? [];
   const branch = info?.branch;
+  const upstream = branch ? info?.localUpstreams[branch] ?? info?.upstream : info?.upstream;
   const remoteFetches: MenuItem[] = remotes.map((remote) => ({
     label: 'Fetch ' + remote,
     run: () => execute({ kind: 'fetch', remote }),
@@ -61,19 +63,19 @@ export function Toolbar({
   const websiteLabel = websites.every(([, website]) => website.provider === 'GitHub')
     ? 'Open on GitHub' : 'Open remote';
   const pullItem = {
-    label: 'Pull ' + (info?.upstream ?? 'upstream') + ' into ' + (branch ?? 'current branch'),
+    label: pullLabel(branch ?? 'current branch', upstream ?? 'upstream', remotes),
     run: () => branch && execute({ kind: 'pull', branch }),
     disabled: busy || !branch || !info?.upstream,
   };
   const pushItems: MenuItem[] = info?.upstream
     ? [
         {
-          label: 'Push ' + branch + ' to ' + info.upstream,
+          label: pushLabel('Push', branch ?? '', upstream ?? info.upstream, remotes),
           run: () => branch && execute({ kind: 'push', branch }),
           disabled: busy || !branch,
         },
         {
-          label: 'Force push ' + branch + ' to ' + info.upstream + ' (with lease)',
+          label: pushLabel('Force push', branch ?? '', upstream ?? info.upstream, remotes),
           run: () => branch && execute({ kind: 'push', branch, force: true }),
           disabled: busy || !branch,
         },
@@ -355,13 +357,13 @@ export function Sidebar({
     const reveal = () => chooseRevision(key, false);
     const tracking = remote ? trackingBranches.get('refs/remotes/' + ref) ?? [] : [];
     const checkoutLocal = (name: string): MenuItem => ({
-      label: 'Check out ' + name + (remote ? ' (tracks ' + ref + ')' : ''),
+      label: remote ? 'Check out ' + name + ' (tracks ' + branchDestination(name, ref, info?.remotes ?? []) + ')' : 'Check out',
       disabled: busy || name === info?.branch,
       run: () => execute({ kind: 'checkout', branch: name }),
     });
     const checkouts = remote ? tracking.map(checkoutLocal) : [checkoutLocal(branch)];
     const createTracking: MenuItem = {
-      label: 'Create ' + branch + ' tracking ' + ref,
+      label: 'Create ' + branch + ' tracking ' + branchDestination(branch, ref, info?.remotes ?? []),
       run: () => execute({ kind: 'checkout', branch, remote }),
       disabled: busy || (!!remote && localNames.has(branch)),
     };
@@ -382,13 +384,13 @@ export function Sidebar({
         const currentLocal = info?.branch;
         const tracksCurrent = !!currentLocal && tracking.includes(currentLocal);
         if (tracksCurrent) {
-          sync.push({ label: 'Pull ' + ref + ' into ' + currentLocal, disabled: busy,
+          sync.push({ label: pullLabel(currentLocal!, ref, info?.remotes ?? []), disabled: busy,
             run: () => execute({ kind: 'pull', branch: currentLocal }) });
         }
         for (const localName of tracking) {
-          sync.push({ label: 'Push ' + localName + ' to ' + ref, disabled: busy,
+          sync.push({ label: pushLabel('Push', localName, ref, info?.remotes ?? []), disabled: busy,
             run: () => execute({ kind: 'push', branch: localName }) });
-          sync.push({ label: 'Force push ' + localName + ' to ' + ref + ' (with lease)', disabled: busy,
+          sync.push({ label: pushLabel('Force push', localName, ref, info?.remotes ?? []), disabled: busy,
             run: () => execute({ kind: 'push', branch: localName, force: true }) });
         }
         return tracksCurrent ? [sync, pr, integrate, switches, inspect] : [switches, integrate, sync, pr, inspect];
@@ -399,21 +401,21 @@ export function Sidebar({
       const snapshot = state?.snapshot;
       if (snapshot?.sync === 'fastForward') {
         const target = { name: branch, tip: snapshot.tip, upstream: snapshot.upstream };
-        sync.push({ label: 'Fast-forward to ' + upstream, disabled: busy,
+        sync.push({ label: 'Fast-forward to ' + branchDestination(branch, snapshot.upstream, info?.remotes ?? []), disabled: busy,
           run: () => { void applySelection('fastForward', [target]).catch(() => {}); } });
       }
       if (upstream) {
-        if (current) sync.push({ label: 'Pull ' + upstream + ' into ' + branch, disabled: busy,
+        if (current) sync.push({ label: pullLabel(branch, info!.localUpstreams[branch], info?.remotes ?? [], true), disabled: busy,
           run: () => execute({ kind: 'pull', branch }) });
-        sync.push({ label: 'Push ' + branch + ' to ' + upstream, disabled: busy,
+        sync.push({ label: pushLabel('Push', branch, info!.localUpstreams[branch], info?.remotes ?? [], true), disabled: busy,
           run: () => execute({ kind: 'push', branch }) });
-        sync.push({ label: 'Force push ' + branch + ' to ' + upstream + ' (with lease)', disabled: busy,
+        sync.push({ label: pushLabel('Force push', branch, info!.localUpstreams[branch], info?.remotes ?? [], true), disabled: busy,
           run: () => execute({ kind: 'push', branch, force: true }) });
         sync.push({ label: 'Push and create PR…', disabled: busy, run: () => pullRequest(branch, undefined, true) },
           { label: 'Create PR…', disabled: busy, run: () => pullRequest(branch) });
       } else {
         for (const destination of info?.remotes ?? []) {
-          sync.push({ label: 'Publish ' + branch + ' to ' + destination, disabled: busy,
+          sync.push({ label: 'Publish to ' + destination, disabled: busy,
             run: () => execute({ kind: 'push', branch, remote: destination }) });
           sync.push({ label: 'Publish to ' + destination + ' and create PR…', disabled: busy,
             run: () => pullRequest(branch, destination, true) });
@@ -587,7 +589,7 @@ export function Sidebar({
                   if (info.branch && (!info.upstream || currentRemote === remote))
                     items.push({
                       label: info.upstream
-                        ? 'Push ' + info.branch + ' to ' + info.upstream
+                        ? pushLabel('Push', info.branch, info.localUpstreams[info.branch] ?? info.upstream, info.remotes)
                         : 'Publish ' + info.branch + ' to ' + remote,
                       run: () =>
                         info.branch &&
