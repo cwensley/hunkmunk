@@ -2,6 +2,7 @@ import { StatusMessage } from './statusMessages';
 import React, { useMemo, useState } from 'react';
 import type { Change, DiffOptions, DiffPreview } from '../src/types';
 import { ImageDiff } from './imageDiff';
+const SubmoduleDiff = React.lazy(() => import('./submoduleDiff').then(module => ({ default: module.SubmoduleDiff })));
 
 type Line = { text: string; kind: string; old?: number; next?: number; noNewline?: boolean };
 function linesOf(patch: string) {
@@ -34,7 +35,8 @@ function linesOf(patch: string) {
   return lines;
 }
 
-export function Diff({ change, preview, error, options, setOptions, showInvisibles, setShowInvisibles }: {
+export function Diff({ root, revision, change, preview, error, options, setOptions, showInvisibles, setShowInvisibles }: {
+  root?: string; revision?: number;
   change?: Change; preview?: DiffPreview; error?: string;
   options: DiffOptions; setOptions: (options: DiffOptions) => void;
   showInvisibles: boolean; setShowInvisibles: (show: boolean) => void;
@@ -43,6 +45,9 @@ export function Diff({ change, preview, error, options, setOptions, showInvisibl
   const [limit, setLimit] = useState(500);
   const lines = useMemo(() => linesOf(patch ?? ''), [patch]);
   const title = change?.oldPath ? change.oldPath + ' → ' + change.path : change?.path;
+  if (root && preview?.kind === 'submodule') return <React.Suspense fallback={<p className="empty">Loading submodule comparison…</p>}>
+    <SubmoduleDiff root={root} range={preview.range} revision={revision}
+      settings={{ options, setOptions, showInvisibles, setShowInvisibles }} /></React.Suspense>;
   return (
     <section className="diff">
       <div className="pane-title">

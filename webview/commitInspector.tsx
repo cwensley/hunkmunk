@@ -1,6 +1,7 @@
 import { StatusMessage } from './statusMessages';
 import React, { useState } from 'react';
-import type { Commit, SnapshotEntry, Submodule } from '../src/types';
+import type { Commit, DiffOptions, SnapshotEntry, Submodule } from '../src/types';
+import { Diff } from './diff';
 import { rpc, useQuery } from './rpc';
 import { listShortcut } from './fileSelection';
 import type { Menus } from './menu';
@@ -106,13 +107,7 @@ export function SnapshotBrowser({ root, hash, untrackedParent, width, divider, m
     <section className="diff">
       {file && <div className="pane-title"><strong title={file.path}>{file.path}</strong></div>}
       {!file ? <p className="empty">Select a file to see its contents at this commit.</p>
-        : file.entry.kind === 'submodule' ? <div className="snapshot-notice">
-          <p>Submodule commit <code>{file.entry.oid}</code></p>
-          <div className="submodule-actions">
-            {submoduleActions(submodules?.find(module => module.path === file.path) ?? { path: file.path, initialized: false }, openSubmodule)
-              .map(item => <button key={item.label} disabled={item.disabled} onClick={item.run}>{item.label}</button>)}
-          </div>
-        </div>
+        : file.entry.kind === 'submodule' ? <SubmoduleSnapshot key={file.path} root={root} path={file.path} hash={file.entry.sourceHash ?? hash} />
         : result?.error ? <StatusMessage message={result.error} />
         : !result?.value ? <p className="empty">Loading file…</p>
         : 'notice' in result.value ? <p className="empty">{result.value.notice}</p>
@@ -120,4 +115,13 @@ export function SnapshotBrowser({ root, hash, untrackedParent, width, divider, m
         : <p className="empty">Empty file</p>}
     </section>
   </>;
+}
+
+function SubmoduleSnapshot({ root, path, hash }: { root: string; path: string; hash: string }) {
+  const [options, setOptions] = useState<DiffOptions>({ contextLines: 3, wholeFile: false, ignoreWhitespace: false });
+  const [showInvisibles, setShowInvisibles] = useState(false);
+  const change = { path, status: 'M', group: 'commit' as const };
+  const result = useQuery('diffPreview', { root, change, hash, options }, 0);
+  return <Diff root={root} change={change} preview={result?.value} error={result?.error}
+    options={options} setOptions={setOptions} showInvisibles={showInvisibles} setShowInvisibles={setShowInvisibles} />;
 }

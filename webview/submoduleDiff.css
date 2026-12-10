@@ -1,0 +1,24 @@
+.submodule-comparison { flex: 1; min-height: 0; overflow: auto; padding: 10px; }
+.submodule-heading { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.submodule-heading strong { margin-right: auto; }
+.submodule-heading button { margin-left: 0; }
+.submodule-relationship { color: var(--subtle); margin: 8px 0; }
+.submodule-endpoints { display: grid; gap: 8px; margin: 10px 0; }
+.submodule-commit-summary { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 8px; }
+.submodule-commit-summary > span { color: var(--subtle); }
+.submodule-commit-summary > div { min-width: 0; }
+.submodule-subject { display: block; padding: 0; margin: 0; text-align: left; border: 0; background: transparent; color: var(--vscode-textLink-foreground); overflow-wrap: anywhere; }
+.submodule-subject:disabled { opacity: 1; color: var(--text); }
+.submodule-comparison small { display: block; white-space: normal; margin: 2px 0; color: var(--subtle); }
+.submodule-comparison code { font-size: 11px; color: var(--subtle); }
+.submodule-commits, .submodule-files { margin: 10px 0; }
+.submodule-commits summary, .submodule-files summary { cursor: pointer; padding: 4px 0; }
+.submodule-commits > div, .submodule-files > div { max-height: 240px; overflow: auto; border: 1px solid var(--edge); }
+.submodule-commit { display: flex; gap: 8px; padding: 6px; border-bottom: 1px solid var(--edge); }
+.submodule-commit > div { flex: 1; min-width: 0; }
+.submodule-files .file { width: 100%; display: flex; align-items: center; gap: 8px; margin: 0; border-radius: 0; text-align: left; }
+.submodule-files .file > span:nth-child(2) { flex: 1; overflow-wrap: anywhere; }
+.submodule-files .selected { background: var(--vscode-list-activeSelectionBackground); }
+.submodule-file-diff { display: flex; min-height: 240px; height: 48vh; border: 1px solid var(--edge); }
+.submodule-file-diff:has(.submodule-diff) { height: auto; }
+.submodule-notice { color: var(--subtle); }

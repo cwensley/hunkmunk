@@ -156,7 +156,13 @@ export async function conflictVersions(root: string, path: string): Promise<Conf
   const editable = !submodule && (!current || 'text' in current) && (!incoming || 'text' in incoming) &&
     [...stages.values()].every(entry => entry.mode === '100644' || entry.mode === '100755');
   const working = editable ? await workingMergeFile(root, path) : undefined;
-  return { token, current, incoming, ...(submodule ? { submodule: true } : {}), ...(working ? { working } : {}) };
+  let comparison: ConflictVersions['comparison'];
+  if (submodule && [...stages.values()].every(entry => entry.mode === '160000')) {
+    const [head, state] = await Promise.all([git(root, ['rev-parse', '--verify', 'HEAD']), integrationState(root)]);
+    comparison = { path, before: stages.get('2')?.oid, after: stages.get('3')?.oid, conflict: true,
+      beforeRevision: head.trim(), afterRevision: state?.kind === 'merge' ? state.targets[0] : state?.commit };
+  }
+  return { token, current, incoming, ...(submodule ? { submodule: true } : {}), ...(comparison ? { comparison } : {}), ...(working ? { working } : {}) };
 }
 
 async function workingMergeFile(root: string, path: string) {

@@ -56,6 +56,14 @@ Drag the divider between **Unstaged changes** and **Staged changes**, or focus i
 
 Enter a **Commit message**, optionally add a description, and choose **Commit staged changes**.
 
+### Submodule comparisons
+
+Selecting a changed submodule shows its commit range, subjects, authors, branch labels, and the number of commits added or removed. Expand **Commits** to browse the range, or select a file under **Files changed between recorded commits** for its normal diff. The endpoints come from the parent’s selected commits or index; browsing history does not switch the submodule checkout. Uncommitted edits inside the submodule appear in a separate list when inspecting its unstaged change. Nested submodules can be inspected in the same way.
+
+**Open comparison in submodule** opens the same endpoints in the submodule’s own History view. Click a commit subject to inspect that commit. Comparisons remain available for removed or deinitialized modules when their saved Git metadata and objects are present. Missing commits offer **Fetch submodule** for an initialized checkout; viewing a comparison does not automatically fetch or initialize it.
+
+For submodule conflicts, the comparison shows **Current**, **Incoming**, their common ancestor, and whether either side already contains the other. Once the child checkout contains both histories, **Resolved in submodule** shows that resulting commit. Use **Use submodule’s current commit** to stage it as the parent’s resolution.
+
 ### Amend
 
 Check **Amend last commit** in Local Changes. The staged list shows the replacement commit’s full diff: the original commit plus new staged edits. Review files, unstage any changes you want left in the working tree, edit the prefilled message, and choose **Amend commit**. Unchecking restores your regular commit draft.

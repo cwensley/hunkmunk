@@ -77,7 +77,47 @@ export interface Change {
 }
 
 export type ImageVersion = { dataUrl: string; bytes: number } | { notice: string };
-export type DiffPreview = { kind: 'text'; patch: string } | {
+export interface SubmoduleRange {
+  parent?: SubmoduleRange;
+  path: string;
+  oldPath?: string;
+  before?: string;
+  after?: string;
+  beforeRevision?: string;
+  afterRevision?: string;
+  conflict?: boolean;
+  working?: boolean;
+}
+export interface SubmoduleCommit {
+  hash: string;
+  subject: string;
+  author: string;
+  date: string;
+  refs: string;
+}
+export interface ComparisonSelection {
+  revisions: string[];
+  focus?: string;
+  local?: boolean;
+}
+export interface SubmoduleComparison {
+  range: SubmoduleRange;
+  initialized: boolean;
+  notice?: string;
+  missing?: string[];
+  before?: SubmoduleCommit;
+  after?: SubmoduleCommit;
+  ancestor?: SubmoduleCommit;
+  resolution?: SubmoduleCommit;
+  relationship?: 'same' | 'ahead' | 'behind' | 'diverged' | 'unrelated' | 'added' | 'removed';
+  added: number;
+  removed: number;
+  commits: (SubmoduleCommit & { side: 'added' | 'removed' })[];
+  hasMore: boolean;
+  files: Change[];
+  workingChanges: Change[];
+}
+export type DiffPreview = { kind: 'submodule'; range: SubmoduleRange } | { kind: 'text'; patch: string } | {
   kind: 'image'; before: ImageVersion | null; after: ImageVersion | null;
 };
 
@@ -173,6 +213,7 @@ export type IntegrationState =
 export type IntegrationResult = { paused: boolean; conflicts: boolean };
 export type ConflictChoice = 'current' | 'incoming' | 'edited';
 export interface ConflictVersions {
+  comparison?: SubmoduleRange;
   working?: { text: string; token: string };
   submodule?: boolean;
   token: string;

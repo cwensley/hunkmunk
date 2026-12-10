@@ -9,7 +9,7 @@ import type { Change, Commit, DiffOptions, DiffPreview, ImageVersion, HistoryOrd
 
 const diffLimit = 512 * 1024;
 const diffTooLarge = 'Diff exceeds the preview limit (512 KiB).';
-function diffArguments(options?: DiffOptions) {
+export function diffArguments(options?: DiffOptions) {
   const context = options?.wholeFile ? 2147483647 : options?.contextLines ?? 3;
   if (!Number.isInteger(context) || context < 0 || context > 2147483647) throw new Error('Invalid diff context line count.');
   return ['--no-ext-diff', '--no-textconv', '--no-color', '--find-renames', '--unified=' + context,
@@ -162,7 +162,7 @@ export async function status(root: string): Promise<Change[]> {
   return changes;
 }
 
-async function firstParent(root: string, hash: string): Promise<string | undefined> {
+export async function firstParent(root: string, hash: string): Promise<string | undefined> {
   if (!/^(?:[\da-f]{40}|[\da-f]{64})$/.test(hash)) throw new Error('Invalid commit hash.');
   const lineage = (await git(root, ['rev-list', '--parents', '-n', '1', hash, '--'])).trim().split(' ');
   return lineage[1];
@@ -173,7 +173,7 @@ async function comparison(root: string, hash: string, base?: string): Promise<st
   return [await firstParent(root, hash) ?? '--root', hash];
 }
 
-async function amendBase(root: string, head: string): Promise<string> {
+export async function amendBase(root: string, head: string): Promise<string> {
   // Git recognizes the empty tree even when it is absent from the object database.
   return await firstParent(root, head) ?? createHash(head.length === 64 ? 'sha256' : 'sha1').update('tree 0\0').digest('hex');
 }
@@ -185,7 +185,7 @@ export async function files(root: string, hash: string, stash = false, base?: st
   return parseNameStatus(output, 'commit');
 }
 
-function parseNameStatus(output: string, group: 'commit' | 'staged'): Change[] {
+export function parseNameStatus(output: string, group: 'commit' | 'staged'): Change[] {
   const fields = output.split('\0');
   const changes: Change[] = [];
   for (let i = 0; i < fields.length - 1;) {
@@ -306,6 +306,9 @@ async function workingImage(root: string, name: string): Promise<Buffer | ImageV
 
 export async function diffPreview(root: string, change: Change, hash?: string, untrackedParent?: string, baseHash?: string, options?: DiffOptions): Promise<DiffPreview> {
   changePaths(change);
+  const { submoduleRange } = await import('./submoduleComparison');
+  const range = await submoduleRange(root, change, hash, baseHash);
+  if (range) return { kind: 'submodule', range };
   const oldName = change.oldPath ?? change.path;
   if (change.group === 'conflict' || change.untrackedDirectory ||
       (!imageTypes[path.extname(change.path).toLowerCase()] && !imageTypes[path.extname(oldName).toLowerCase()])) {

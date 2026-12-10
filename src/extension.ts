@@ -6,6 +6,8 @@ import * as git from './git';
 import { resetBranch, type ResetMode } from './branchTarget';
 import { OperationLog } from './operationLog';
 import { CommitMessageRequests } from './commitMessageRequests';
+import { compareSubmodule, comparisonWorktree, fetchSubmoduleComparison, submoduleFileDiff, submoduleSelection } from './submoduleComparison';
+import type { ComparisonSelection, DiffOptions, SubmoduleRange } from './types';
 import { branchRemote, mergeResolutionBranch, prepareMergeResolution } from './resolveMerge';
 import { clearPendingMergeSetup, lookupMergePullRequest, pullRequestBaseRef, readPendingMergeSetup } from './mergePullRequest';
 import { hideApplication } from './nativeApplication';
@@ -72,6 +74,25 @@ function validPath(value: unknown): value is string {
     !path.isAbsolute(value) && !value.split(process.platform === 'win32' ? /[\\/]/ : '/').some(part => !part || part === '.' || part === '..' || part.toLowerCase() === '.git');
 }
 
+function submoduleRangeValue(value: unknown, depth = 0): SubmoduleRange {
+  if (depth > 16) throw new Error('Submodule nesting is too deep.');
+  if (!record(value) || !validPath(value.path) || (value.oldPath !== undefined && !validPath(value.oldPath))) throw new Error('Select a submodule comparison.');
+  return { path: value.path, oldPath: value.oldPath as string | undefined,
+    parent: value.parent === undefined ? undefined : submoduleRangeValue(value.parent, depth + 1),
+    before: value.before === undefined ? undefined : commitHash(value.before),
+    after: value.after === undefined ? undefined : commitHash(value.after),
+    beforeRevision: value.beforeRevision === undefined ? undefined : commitHash(value.beforeRevision),
+    afterRevision: value.afterRevision === undefined ? undefined : commitHash(value.afterRevision),
+    working: value.working === true, conflict: value.conflict === true };
+}
+
+function diffOptionsValue(value: unknown): DiffOptions | undefined {
+  if (value === undefined) return undefined;
+  if (!record(value) || !Number.isInteger(value.contextLines) || typeof value.contextLines !== 'number' || value.contextLines < 0 || value.contextLines > 2147483647 ||
+      typeof value.wholeFile !== 'boolean' || typeof value.ignoreWhitespace !== 'boolean') throw new Error('Invalid diff options.');
+  return { contextLines: value.contextLines, wholeFile: value.wholeFile, ignoreWhitespace: value.ignoreWhitespace };
+}
+
 function changeValue(value: unknown): Change {
   if (!record(value) || !validPath(value.path) || (value.oldPath !== undefined && !validPath(value.oldPath)) ||
     typeof value.status !== 'string' || !['commit','unstaged','staged','conflict'].includes(String(value.group))) {
@@ -122,6 +143,7 @@ export function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(output, activity);
   const operations = new OperationLog(line => output.appendLine(line), root => activity.fire(root));
   const panels = new Map<string | undefined, vscode.WebviewPanel>();
+  const comparisonSelections = new Map<string, ComparisonSelection>();
   const activePanel = () => [...panels.values()].find(view => view.active);
   const placement = new PanelPlacement(context.workspaceState);
   const moving = new WeakSet<vscode.WebviewPanel>();
@@ -493,6 +515,25 @@ export function activate(context: vscode.ExtensionContext) {
           return;
         }
         case 'submodules': return submodules(root);
+        case 'pendingComparison': {
+          const selected = comparisonSelections.get(root) ?? null;
+          comparisonSelections.delete(root);
+          return selected;
+        }
+        case 'submoduleComparison': return compareSubmodule(root, submoduleRangeValue(params.range));
+        case 'fetchSubmoduleComparison': return fetchSubmoduleComparison(root, submoduleRangeValue(params.range));
+        case 'submoduleFileDiff': return submoduleFileDiff(root, submoduleRangeValue(params.range), changeValue(params.change), diffOptionsValue(params.options));
+        case 'openSubmoduleComparison': {
+          const range = submoduleRangeValue(params.range);
+          const child = await comparisonWorktree(root, range);
+          if (!closed && allowed.has(root) && vscode.workspace.isTrusted) {
+            const hash = params.commit === undefined ? undefined : commitHash(params.commit);
+            comparisonSelections.set(child, hash ? { revisions: [hash], focus: hash } : submoduleSelection(range));
+            await openRemembered(child, view.viewColumn);
+            await panels.get(child)?.webview.postMessage({ event: 'comparisonRequested', root: child });
+          }
+          return;
+        }
         case 'openSubmodule': {
           if (!validPath(params.path)) throw new Error('Select a submodule.');
           const child = await openableSubmodule(root, params.path);
@@ -687,9 +728,7 @@ export function activate(context: vscode.ExtensionContext) {
           const change = changeValue(params.change);
           const hash = change.group === 'commit' || (change.group === 'staged' && params.hash !== undefined)
             ? commitHash(params.hash) : undefined;
-          const options = params.options as { contextLines: number; wholeFile: boolean; ignoreWhitespace: boolean } | undefined;
-          if (options !== undefined && (!options || !Number.isInteger(options.contextLines) || options.contextLines < 0 || options.contextLines > 2147483647 ||
-              typeof options.wholeFile !== 'boolean' || typeof options.ignoreWhitespace !== 'boolean')) throw new Error('Invalid diff options.');
+          const options = diffOptionsValue(params.options);
           return (method === 'diffPreview' ? git.diffPreview : git.diff)(root, change, hash, params.untrackedParent === undefined ? undefined : commitHash(params.untrackedParent),
             params.base === undefined ? undefined : commitHash(params.base), options);
         }

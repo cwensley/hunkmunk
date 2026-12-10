@@ -1,7 +1,7 @@
 import { HeaderMessages, StatusMessage, StatusMessages } from './statusMessages';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Change, Commit, CommitMessageRequest, DiffOptions, HistoryOrder, Operation, LayoutChange, RepositoryLayout, StashEntry, Submodule } from '../src/types';
+import type { Change, Commit, CommitMessageRequest, ComparisonSelection, DiffOptions, HistoryOrder, Operation, LayoutChange, RepositoryLayout, StashEntry, Submodule } from '../src/types';
 import { CommitMetadata, InspectorTabs, SnapshotBrowser, tabId, type InspectorTab } from './commitInspector';
 import { Diff } from './diff';
 import type { IntegrationState } from '../src/types';
@@ -222,6 +222,17 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
     void rpc('saveLayout', { root, ...change }).catch(error => setFailure(error.message));
   }
   const [revisionKeys, setRevisionKeys] = useState<string[]>([]);
+  const pendingComparison = useQuery('pendingComparison', { root }, 0);
+  const [requestedComparison, setRequestedComparison] = useState<ComparisonSelection>();
+  useEffect(() => {
+    const listener = ({ data }: MessageEvent) => {
+      if (data?.event === 'comparisonRequested' && data.root === root) {
+        void rpc('pendingComparison', { root }).then(keys => { if (keys) setRequestedComparison(keys); }).catch(error => setFailure(error.message));
+      }
+    };
+    window.addEventListener('message', listener);
+    return () => window.removeEventListener('message', listener);
+  }, [root]);
   const [local, setLocalView] = useState(false);
   const integrating = !!integration?.value;
   useEffect(() => {
@@ -558,6 +569,15 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
       setHash(oid);
     }
   }
+  useEffect(() => {
+    const request = requestedComparison ?? pendingComparison?.value;
+    if (!request) return;
+    if (request.local) { setLocal(true); setLocalFile(''); return; }
+    if (request.revisions.length) {
+      setLocal(false); setInspector('Changes'); chooseRevisions(request.revisions, false);
+      if (request.focus) revealInGraph(request.focus);
+    }
+  }, [requestedComparison, pendingComparison?.value]);
   function chooseRevision(key: string, additive: boolean, scroll = true) {
     const keys = revisions.map(r => r.key);
     chooseRevisions(!additive ? [key] : selectedKeys.has(key) ? keys.filter(k => k !== key) : [...keys, key], scroll);
@@ -848,6 +868,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
             revision={worktreeRevision} busy={busy} resolve={(choice, token) => {
               void run('Resolving conflict…', 'resolveConflict', { root, path: file.path, choice, token }).catch(() => {});
             }} open={() => { void rpc('openConflictFile', { root, path: file.path }).catch(error => setFailure(error.message)); }} /> : <Diff
+            root={root} revision={local ? worktreeRevision : revision}
             key={[root, base, local ? 'local' : tip, file && fileKey(file)].join('|')}
             change={file}
             options={diffOptions}

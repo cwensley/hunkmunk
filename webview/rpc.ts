@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { QueryActivity } from './queryActivity';
 import type { MergeResolutionResult } from '../src/resolveMerge';
-import type { CommitMessageRequest, RemoteBranchActions, RemoteWebsite } from '../src/types';
+import type { CommitMessageRequest, ComparisonSelection, RemoteBranchActions, RemoteWebsite, SubmoduleComparison, SubmoduleRange } from '../src/types';
 import type { ConflictChoice, ConflictVersions, RebaseAction, IntegrationResult, IntegrationState } from '../src/types';
 import type { BatchBranchAction, CommitDetails, SelectedBranch, SnapshotEntry, SnapshotPreview, StashAction, StashEntry } from '../src/types';
 import type { DiffOptions, DiffPreview, Change, Commit, HistoryOrder, HistoryPage, LocalBranchStatus, Operation, RepositoryInfo, LayoutChange, RepositoryLayout, Submodule, Worktree } from '../src/types';
@@ -35,6 +35,11 @@ export type Methods = {
   openWorktree: [Root & { path: string }, void];
   deleteWorktree: [Root & { path: string }, void];
   submodules: [Root, Submodule[]];
+  pendingComparison: [Root, ComparisonSelection | null];
+  submoduleComparison: [Root & { range: SubmoduleRange }, SubmoduleComparison];
+  submoduleFileDiff: [Root & { range: SubmoduleRange; change: Change; options?: DiffOptions }, DiffPreview];
+  fetchSubmoduleComparison: [Root & { range: SubmoduleRange }, void];
+  openSubmoduleComparison: [Root & { range: SubmoduleRange; commit?: string }, void];
   openSubmodule: [Root & { path: string; newWindow?: boolean }, void];
   setHistoryOrder: [Root & { order: HistoryOrder }, void];
   selectRepository: [Root, void];
@@ -111,7 +116,7 @@ const loadingMethods = new Set<keyof Methods>([
   'repos', 'repositoryLayout', 'integrationState', 'pendingMergeSetup', 'info', 'remoteWebsites', 'remoteBranchActions', 'status', 'submodules',
   'worktrees', 'stashes', 'localBranchStatus', 'branchActivity', 'recentHistory', 'history', 'findCommit',
   'files', 'diffPreview', 'diff', 'commitDetails', 'snapshotEntries', 'snapshotPreview', 'amendStaged',
-  'lastCommitMessage', 'conflictVersions',
+  'lastCommitMessage', 'conflictVersions', 'submoduleComparison', 'submoduleFileDiff',
 ]);
 
 export function useRepositoryLoading(root?: string) {

@@ -3,6 +3,7 @@ import React from 'react';
 import type { ConflictChoice, RebaseAction, IntegrationState, SnapshotPreview } from '../src/types';
 import { useQuery } from './rpc';
 import { MergeEditor } from './mergeEditor';
+import { SubmoduleDiff } from './submoduleDiff';
 
 export function IntegrationControls({ state, conflicts, busy, act }: {
   state: IntegrationState; conflicts?: number; busy: boolean; act: (action: RebaseAction) => void;
@@ -47,7 +48,8 @@ export function ConflictPane({ root, path, revision, state, busy, resolve, save,
       {state && <p className="conflict-help">{state.kind === 'merge'
         ? `Current is the version on ${state.branch}. Incoming is from the commit being merged.`
         : 'Current is the version on the rebased branch so far. Incoming is from the commit being replayed.'}</p>}
-      {data.working ? <MergeEditor id={JSON.stringify([root, path])} working={data.working} token={data.token} busy={busy} save={save} /> : <div className="conflict-sides">
+      {data.comparison ? <SubmoduleDiff key={data.token} root={root} range={data.comparison} revision={revision} />
+        : data.working ? <MergeEditor id={JSON.stringify([root, path])} working={data.working} token={data.token} busy={busy} save={save} /> : <div className="conflict-sides">
         {side('Current', 'current', data.current)}
         {side('Incoming', 'incoming', data.incoming)}
       </div>}
@@ -56,8 +58,8 @@ export function ConflictPane({ root, path, revision, state, busy, resolve, save,
         {data.submodule ? 'Open submodule' : 'Open file in editor'}</button>
         {!data.working && <button className="bulk" disabled={busy} onClick={() => resolve('edited', data.token)}>
           {data.submodule ? 'Use submodule’s current commit' : 'Stage edited file as resolved'}</button>}
-        {data.working && <><button className="bulk" disabled={busy} onClick={() => resolve('current', data.token)}>Keep entire current file</button>
-          <button className="bulk" disabled={busy} onClick={() => resolve('incoming', data.token)}>Accept entire incoming file</button></>}
+        {(data.working || data.comparison) && <><button className="bulk" disabled={busy} onClick={() => resolve('current', data.token)}>{data.submodule ? 'Keep current commit' : 'Keep entire current file'}</button>
+          <button className="bulk" disabled={busy} onClick={() => resolve('incoming', data.token)}>{data.submodule ? 'Accept incoming commit' : 'Accept entire incoming file'}</button></>}
       </div>
     </>}
   </section>;
