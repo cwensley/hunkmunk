@@ -4,6 +4,7 @@ export type MenuItem = {
   label: string;
   run: () => void;
   disabled?: boolean;
+  disabledReason?: string;
   heading?: string;
   checked?: boolean;
   checkRole?: 'menuitemradio' | 'menuitemcheckbox';
@@ -96,6 +97,7 @@ export function ActionMenu({ control }: { control: Menus }) {
                 role={item.checked === undefined ? 'menuitem' : item.checkRole ?? 'menuitemradio'}
                 aria-checked={item.checked}
                 disabled={item.disabled}
+                title={item.disabled ? item.disabledReason : undefined}
                 onClick={() => {
                   close();
                   item.run();

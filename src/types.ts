@@ -101,6 +101,7 @@ export interface RepositoryInfo {
 export interface LocalBranchStatus {
   tip: string;
   upstream: string;
+  upstreamTip?: string;
   counts?: { ahead: number; behind: number };
   sync?: 'fastForward' | 'push';
   upstreamState: 'none' | 'missing' | 'contains' | 'unmerged' | 'unknown';
@@ -108,6 +109,14 @@ export interface LocalBranchStatus {
   mergedIntoRemoteDefault?: string; // Remote-tracking branch that contains this tip, e.g. origin/main.
   isDefaultBranch: boolean;
   checkedOut: boolean;
+}
+
+export interface RemoteBranchActions {
+  supportsPullRequests?: boolean;
+  pullRequestReason?: string;
+  defaultRef?: string;
+  defaultTip?: string;
+  mergedTips: string[];
 }
 
 export type BatchBranchAction = 'fastForward' | 'push' | 'delete';

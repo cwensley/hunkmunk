@@ -1,0 +1,74 @@
+import type { LocalBranchStatus, RemoteBranchActions, RemoteWebsite, RepositoryInfo } from '../src/types';
+
+export type ActionPermission = { enabled: boolean; reason?: string };
+const allow: ActionPermission = { enabled: true };
+const deny = (reason: string): ActionPermission => ({ enabled: false, reason });
+type Remotes = Record<string, RemoteBranchActions> | undefined;
+type Websites = Record<string, RemoteWebsite> | undefined;
+
+function upstreamRemote(info: RepositoryInfo, ref: string) {
+  if (!ref.startsWith('refs/remotes/')) return undefined;
+  return [...info.remotes].sort((a, b) => b.length - a.length).find(remote => ref.startsWith(`refs/remotes/${remote}/`));
+}
+
+function prPermission(info: RepositoryInfo, remote: string, sourceRef: string, tip: string | undefined, remotes: Remotes, websites: Websites): ActionPermission {
+  if (!tip) return deny('Publish this branch before creating a PR.');
+  const state = remotes && Object.hasOwn(remotes, remote) ? remotes[remote] : undefined;
+  if (!state) return deny('Checking the remote branch state…');
+  const supported = state.supportsPullRequests ?? (websites && Object.hasOwn(websites, remote));
+  if (supported === undefined) return deny('Checking remote website support…');
+  if (!supported) return deny(state.pullRequestReason ?? 'PR links are not supported for this remote.');
+  if (state.defaultRef && info.branchTips[state.defaultRef] !== state.defaultTip) return deny('Refresh to update the remote branch state.');
+  if (sourceRef === state.defaultRef) return deny('This is the remote’s default branch. Choose a feature branch for a PR.');
+  if (state.mergedTips.includes(tip)) return deny('This branch has no commits outside the remote’s default branch.');
+  return allow;
+}
+
+export function remotePullRequestAction(info: RepositoryInfo, remote: string, branch: string, remotes: Remotes, websites: Websites) {
+  const ref = `refs/remotes/${remote}/${branch}`;
+  return prPermission(info, remote, ref, info.branchTips[ref], remotes, websites);
+}
+
+export function localBranchActions(info: RepositoryInfo | undefined, branch: string | null | undefined,
+  snapshot: LocalBranchStatus | undefined, remotes: Remotes, websites: Websites) {
+  const tip = branch && info?.branchTips['refs/heads/' + branch];
+  const upstream = branch && info && Object.hasOwn(info.localUpstreams, branch) ? info.localUpstreams[branch] : '';
+  const state = snapshot && snapshot.tip === tip && snapshot.upstream === upstream &&
+    (!snapshot.upstreamTip || snapshot.upstreamTip === info?.branchTips[upstream]) &&
+    (snapshot.upstreamState !== 'missing' || !info?.branchTips[upstream]) ? snapshot : undefined;
+  const remote = info && upstreamRemote(info, upstream);
+  const unpublished = deny('Publish this branch before using an upstream action.');
+  const noCommit = deny(branch ? 'Commit on this branch before publishing it.' : 'Select a local branch first.');
+  const checking = deny('Checking branch sync state…');
+  let push = !tip ? noCommit : !upstream ? unpublished : !remote ? deny('This upstream is a local branch, not a push remote.') : checking;
+  let pull = !tip ? noCommit : !upstream ? unpublished : checking;
+  let forcePush = push;
+  if (tip && upstream && state) {
+    if (state.upstreamState === 'missing') {
+      if (remote) push = allow; // A deleted upstream can be republished normally.
+      pull = deny('The upstream is missing. Fetch or republish the branch first.');
+      forcePush = deny('Fetch an existing upstream before force pushing.');
+    } else if (state.counts) {
+      const { ahead, behind } = state.counts;
+      if (remote) {
+        push = behind ? deny(ahead ? 'Branches have diverged. Merge or rebase first, or explicitly force push.' : 'This branch is behind its upstream. Pull before pushing.')
+          : ahead ? allow : deny('This branch is already up to date.');
+        forcePush = behind ? allow : deny(ahead ? 'A normal push is sufficient.' : 'This branch is already up to date.');
+      }
+      pull = ahead && behind ? deny('Branches have diverged. A fast-forward pull cannot succeed; merge or rebase instead.')
+        : behind ? allow : deny('There are no upstream commits to pull.');
+    }
+  }
+  if (branch !== info?.branch) pull = deny('Check out this branch before pulling.');
+  const createPullRequest = info && remote
+    ? prPermission(info, remote, upstream, info.branchTips[upstream], remotes, websites) : unpublished;
+  const pushAndCreatePullRequest = !push.enabled ? push : info && remote
+    ? prPermission(info, remote, upstream, tip || undefined, remotes, websites) : unpublished;
+  const publish = (destination: string): ActionPermission => !tip ? noCommit : upstream ? deny('This branch already has an upstream.')
+    : !info?.remotes.includes(destination) ? deny('Select a configured remote.') : allow;
+  const publishAndCreatePullRequest = (destination: string): ActionPermission => {
+    const publication = publish(destination);
+    return !publication.enabled ? publication : prPermission(info!, destination, `refs/remotes/${destination}/${branch}`, tip || undefined, remotes, websites);
+  };
+  return { push, pull, forcePush, createPullRequest, pushAndCreatePullRequest, publish, publishAndCreatePullRequest };
+}

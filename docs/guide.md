@@ -30,6 +30,10 @@ Right-click a local branch and choose **Push and create PR…**, or **Publish to
 
 Before pushing or publishing, Hunkmunk checks whether the branch references unpublished submodule commits, including nested modules. If any need pushing, **Yes — push submodules first** is selected by default. Press Enter to push them through their own branches and upstreams before the parent, choose **No — push this branch only** to skip them, or press Esc to cancel. A failed submodule push stops the parent push. Submodules without an unambiguous local branch or push destination need to be configured before retrying.
 
+Toolbar, branch, and remote menus use fetched branch state to disable inapplicable actions; hover a disabled action for its reason. **Push** requires unpublished local commits and no upstream commits to integrate. **Pull** requires a checked-out branch that is behind without diverging. Up-to-date branches need neither. Diverged branches can merge or rebase; explicit **Force push** remains available when needed and still requires its warning confirmation. Publishing requires a local commit and no existing upstream.
+
+PR actions require a supported push destination and commits outside its known default branch. Default branches and fully merged tips do not offer an active PR action. **Push and create PR** also requires a valid normal push. **Create PR** can still be useful when a local checkout is behind: it opens the already-published remote branch, which may have changes ready for review.
+
 **Create PR…** opens the form without pushing for a local branch with an upstream or a remote branch. Links use the remote’s push URL and support GitHub, GitLab (including hosts named `gitlab.*`), Bitbucket Cloud, and Azure Repos. Unsupported remotes report an error before pushing. A remote with multiple push URLs needs a separate remote for the intended PR destination.
 
 ## Files, staging, and commits

@@ -2,6 +2,7 @@ import { StatusMessage } from './statusMessages';
 import React, { startTransition, useMemo, useState } from 'react';
 import { branchOrders, type BatchBranchAction, type BranchOrder, type Operation, type RepositoryInfo, type SelectedBranch, type LayoutChange, type RepositoryLayout, type StashAction, type StashEntry, type Submodule } from '../src/types';
 import { branchDestination, pushLabel, pullLabel } from './branchMenuLabels';
+import { localBranchActions, remotePullRequestAction, type ActionPermission } from './branchActions';
 import { buildBranchTree, type BranchNode } from './branchTree';
 import { filterPageSize, filterSidebar, indexStashes, indexSubmodules, indexWorktrees, stashTreeLabel } from './sidebarFilter';
 import { BranchStateIcon, canSelectMergedBranch, MissingUpstream, TrackingCounts, type BranchStatus } from './branchStatus';
@@ -9,7 +10,7 @@ import { useQuery } from './rpc';
 import { PathTree } from './pathTree';
 import type { Menus, MenuItem } from './menu';
 import { submoduleActions, type OpenSubmodule } from './submoduleActions';
-import type { RemoteWebsite } from '../src/types';
+import type { RemoteBranchActions, RemoteWebsite } from '../src/types';
 
 export type Actions = {
   info?: RepositoryInfo;
@@ -18,9 +19,16 @@ export type Actions = {
   execute: (op: Operation) => void;
   pullRequest: (branch: string, remote?: string, push?: boolean, remoteBranch?: boolean) => void;
   remoteWebsites?: Record<string, RemoteWebsite>;
+  remoteActions?: Record<string, RemoteBranchActions>;
+  branchStates: Map<string, BranchStatus>;
   openRemote: (remote: string) => void;
   copy: (text: string) => void;
 };
+
+function available(item: MenuItem, permission: ActionPermission, busy: boolean): MenuItem {
+  return { ...item, disabled: busy || !permission.enabled,
+    disabledReason: busy ? 'Another Git operation is running.' : permission.reason };
+}
 
 function fetchAllAction(execute: Actions['execute'], disabled: boolean): MenuItem {
   return { label: 'Fetch All Remotes', run: () => execute({ kind: 'fetchAll' }), disabled };
@@ -39,6 +47,8 @@ export function Toolbar({
   execute,
   pullRequest,
   remoteWebsites,
+  remoteActions,
+  branchStates,
   openRemote,
   copy,
   root,
@@ -55,6 +65,7 @@ export function Toolbar({
   const remotes = info?.remotes ?? [];
   const branch = info?.branch;
   const upstream = branch ? info?.localUpstreams[branch] ?? info?.upstream : info?.upstream;
+  const permission = localBranchActions(info, branch, branch ? branchStates.get('refs/heads/' + branch)?.snapshot : undefined, remoteActions, remoteWebsites);
   const remoteFetches: MenuItem[] = remotes.map((remote) => ({
     label: 'Fetch ' + remote,
     run: () => execute({ kind: 'fetch', remote }),
@@ -70,34 +81,30 @@ export function Toolbar({
     { label: 'Terminal', run: openTerminal },
     { label: fileManagerLabel, run: revealRepository },
   ];
-  const pullItem = {
+  const pullItem = available({
     label: pullLabel(branch ?? 'current branch', upstream ?? 'upstream', remotes),
     run: () => branch && execute({ kind: 'pull', branch }),
-    disabled: busy || !branch || !info?.upstream,
-  };
-  const pushItems: MenuItem[] = info?.upstream
+  }, permission.pull, busy);
+  const pushItems: MenuItem[] = !branch ? [] : info?.upstream
     ? [
-        {
+        available({
           label: pushLabel('Push', branch ?? '', upstream ?? info.upstream, remotes),
           run: () => branch && execute({ kind: 'push', branch }),
-          disabled: busy || !branch,
-        },
-        {
+        }, permission.push, busy),
+        ...(permission.forcePush.enabled ? [available({
           label: pushLabel('Force push', branch ?? '', upstream ?? info.upstream, remotes),
           run: () => branch && execute({ kind: 'push', branch, force: true }),
-          disabled: busy || !branch,
-        },
+        }, permission.forcePush, busy)] : []),
       ]
-    : remotes.map((remote) => ({
+    : remotes.map((remote) => available({
         label: 'Publish ' + branch + ' to ' + remote,
         run: () => branch && execute({ kind: 'push', branch, remote }),
-        disabled: busy || !branch,
-      }));
+      }, permission.publish(remote), busy));
   const prItems: MenuItem[] = branch ? info?.upstream
-    ? [{ label: 'Push and create PR…', disabled: busy, run: () => pullRequest(branch, undefined, true) },
-      { label: 'Create PR…', disabled: busy, run: () => pullRequest(branch) }]
-    : remotes.map(remote => ({ label: `Publish to ${remote} and create PR…`, disabled: busy,
-      run: () => pullRequest(branch, remote, true) })) : [];
+    ? [available({ label: 'Push and create PR…', run: () => pullRequest(branch, undefined, true) }, permission.pushAndCreatePullRequest, busy),
+      available({ label: 'Create PR…', run: () => pullRequest(branch) }, permission.createPullRequest, busy)]
+    : remotes.map(remote => available({ label: `Publish to ${remote} and create PR…`,
+      run: () => pullRequest(branch, remote, true) }, permission.publishAndCreatePullRequest(remote), busy)) : [];
   const context = [
     websiteItems,
     localItems,
@@ -113,7 +120,9 @@ export function Toolbar({
       <button
         disabled={!items.length || items.every((i) => i.disabled)}
         title={
-          !items.length
+          items.length && items.every(item => item.disabled) && items.some(item => item.disabledReason)
+            ? items.find(item => item.disabledReason)?.disabledReason
+            : !items.length
             ? 'No configured remote'
             : items.length === 1
               ? items[0].label
@@ -174,6 +183,7 @@ export function Sidebar({
   execute,
   pullRequest,
   remoteWebsites,
+  remoteActions,
   openRemote,
   copy,
   selectedCommit, selectedRevisions, chooseRevision, chooseRevisions,
@@ -358,6 +368,7 @@ export function Sidebar({
     const current = !remote && branch === info?.branch;
     const worktree = !remote ? worktrees?.value?.find(entry => !entry.detachedHead && entry.revision === branch) : undefined;
     const state = !remote ? branchStates.get('refs/heads/' + branch) : undefined;
+    const permission = localBranchActions(info, branch, state?.snapshot, remoteActions, remoteWebsites);
     const pinned = !remote && pins.has(branch);
     const key = (remote ? 'refs/remotes/' : 'refs/heads/') + ref;
     const hash = info!.branchTips[key];
@@ -367,7 +378,9 @@ export function Sidebar({
     const tracking = remote ? trackingBranches.get('refs/remotes/' + ref) ?? [] : [];
     const checkoutLocal = (name: string): MenuItem => ({
       label: remote ? 'Check out ' + name + ' (tracks ' + branchDestination(name, ref, info?.remotes ?? []) + ')' : 'Check out',
-      disabled: busy || name === info?.branch,
+      disabled: busy || name === info?.branch || branchStates.get('refs/heads/' + name)?.kind === 'occupied',
+      disabledReason: busy ? 'Another Git operation is running.' : name === info?.branch ? 'This branch is already checked out.'
+        : 'This branch is checked out in another worktree. Open that worktree instead.',
       run: () => execute({ kind: 'checkout', branch: name }),
     });
     const checkouts = remote ? tracking.map(checkoutLocal) : [checkoutLocal(branch)];
@@ -385,22 +398,25 @@ export function Sidebar({
         { label: 'Copy branch name', run: () => copy(ref) },
       ];
       const sync: MenuItem[] = [];
-      const integrate = integrationItems(hash, (remote ? 'refs/remotes/' : 'refs/heads/') + ref);
+      const integrate = integrationItems(hash, key);
       if (remote) {
-        const pr = [{ label: 'Create PR…', disabled: busy, run: () => pullRequest(branch, remote, false, true) }];
+        const pr = [available({ label: 'Create PR…', run: () => pullRequest(branch, remote, false, true) },
+          remotePullRequestAction(info!, remote, branch, remoteActions, remoteWebsites), busy)];
         const switches = [...checkouts];
         if (!tracking.includes(branch)) switches.push(createTracking);
         const currentLocal = info?.branch;
         const tracksCurrent = !!currentLocal && tracking.includes(currentLocal);
         if (tracksCurrent) {
-          sync.push({ label: pullLabel(currentLocal!, ref, info?.remotes ?? []), disabled: busy,
-            run: () => execute({ kind: 'pull', branch: currentLocal }) });
+          const actions = localBranchActions(info, currentLocal, branchStates.get('refs/heads/' + currentLocal)?.snapshot, remoteActions, remoteWebsites);
+          sync.push(available({ label: pullLabel(currentLocal!, ref, info?.remotes ?? []),
+            run: () => execute({ kind: 'pull', branch: currentLocal }) }, actions.pull, busy));
         }
         for (const localName of tracking) {
-          sync.push({ label: pushLabel('Push', localName, ref, info?.remotes ?? []), disabled: busy,
-            run: () => execute({ kind: 'push', branch: localName }) });
-          sync.push({ label: pushLabel('Force push', localName, ref, info?.remotes ?? []), disabled: busy,
-            run: () => execute({ kind: 'push', branch: localName, force: true }) });
+          const actions = localBranchActions(info, localName, branchStates.get('refs/heads/' + localName)?.snapshot, remoteActions, remoteWebsites);
+          sync.push(available({ label: pushLabel('Push', localName, ref, info?.remotes ?? []),
+            run: () => execute({ kind: 'push', branch: localName }) }, actions.push, busy));
+          if (actions.forcePush.enabled) sync.push(available({ label: pushLabel('Force push', localName, ref, info?.remotes ?? []),
+            run: () => execute({ kind: 'push', branch: localName, force: true }) }, actions.forcePush, busy));
         }
         return tracksCurrent ? [sync, pr, integrate, switches, inspect] : [switches, integrate, sync, pr, inspect];
       }
@@ -414,20 +430,20 @@ export function Sidebar({
           run: () => { void applySelection('fastForward', [target]).catch(() => {}); } });
       }
       if (upstream) {
-        if (current) sync.push({ label: pullLabel(branch, info!.localUpstreams[branch], info?.remotes ?? [], true), disabled: busy,
-          run: () => execute({ kind: 'pull', branch }) });
-        sync.push({ label: pushLabel('Push', branch, info!.localUpstreams[branch], info?.remotes ?? [], true), disabled: busy,
-          run: () => execute({ kind: 'push', branch }) });
-        sync.push({ label: pushLabel('Force push', branch, info!.localUpstreams[branch], info?.remotes ?? [], true), disabled: busy,
-          run: () => execute({ kind: 'push', branch, force: true }) });
-        sync.push({ label: 'Push and create PR…', disabled: busy, run: () => pullRequest(branch, undefined, true) },
-          { label: 'Create PR…', disabled: busy, run: () => pullRequest(branch) });
+        if (current) sync.push(available({ label: pullLabel(branch, info!.localUpstreams[branch], info?.remotes ?? [], true),
+          run: () => execute({ kind: 'pull', branch }) }, permission.pull, busy));
+        sync.push(available({ label: pushLabel('Push', branch, info!.localUpstreams[branch], info?.remotes ?? [], true),
+          run: () => execute({ kind: 'push', branch }) }, permission.push, busy));
+        if (permission.forcePush.enabled) sync.push(available({ label: pushLabel('Force push', branch, info!.localUpstreams[branch], info?.remotes ?? [], true),
+          run: () => execute({ kind: 'push', branch, force: true }) }, permission.forcePush, busy));
+        sync.push(available({ label: 'Push and create PR…', run: () => pullRequest(branch, undefined, true) }, permission.pushAndCreatePullRequest, busy),
+          available({ label: 'Create PR…', run: () => pullRequest(branch) }, permission.createPullRequest, busy));
       } else {
         for (const destination of info?.remotes ?? []) {
-          sync.push({ label: 'Publish to ' + destination, disabled: busy,
-            run: () => execute({ kind: 'push', branch, remote: destination }) });
-          sync.push({ label: 'Publish to ' + destination + ' and create PR…', disabled: busy,
-            run: () => pullRequest(branch, destination, true) });
+          sync.push(available({ label: 'Publish to ' + destination,
+            run: () => execute({ kind: 'push', branch, remote: destination }) }, permission.publish(destination), busy));
+          sync.push(available({ label: 'Publish to ' + destination + ' and create PR…',
+            run: () => pullRequest(branch, destination, true) }, permission.publishAndCreatePullRequest(destination), busy));
         }
       }
       const edit = (action: 'rename' | 'delete') => {
@@ -595,8 +611,9 @@ export function Sidebar({
                   const items: MenuItem[] = [
                     { label: 'Fetch ' + remote, run: () => execute({ kind: 'fetch', remote }), disabled: busy },
                   ];
+                  const currentActions = localBranchActions(info, info.branch, info.branch ? branchStates.get('refs/heads/' + info.branch)?.snapshot : undefined, remoteActions, remoteWebsites);
                   if (info.branch && (!info.upstream || currentRemote === remote))
-                    items.push({
+                    items.push(available({
                       label: info.upstream
                         ? pushLabel('Push', info.branch, info.localUpstreams[info.branch] ?? info.upstream, info.remotes)
                         : 'Publish ' + info.branch + ' to ' + remote,
@@ -607,8 +624,7 @@ export function Sidebar({
                           branch: info.branch,
                           remote: info.upstream ? undefined : remote,
                         }),
-                      disabled: busy,
-                    });
+                    }, info.upstream ? currentActions.push : currentActions.publish(remote), busy));
                   return (
                     <details key={remote} open={nodeOpen(key)}>
                       <summary {...menus.bindings(remote, [openWebsite, items, [{ label: 'Copy remote name', run: () => copy(remote) }]])}

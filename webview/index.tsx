@@ -315,6 +315,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
     if (savedMergeSetup?.value !== undefined) rememberMergeSetup(savedMergeSetup.value ?? undefined);
   }, [savedMergeSetup?.value]);
   const remoteWebsites = useQuery('remoteWebsites', { root }, revision);
+  const remoteActions = useQuery('remoteBranchActions', { root }, revision);
   const branchStatus = useQuery('localBranchStatus', info?.value?.localBranches.length ? { root, head: info.value.head } : null, revision);
   const branchStates = useMemo(() => describeBranches(info?.value, branchStatus?.value), [info?.value, branchStatus?.value]);
   const branchesByCommit = useMemo(() => graphBranchLabels(info?.value), [info?.value]);
@@ -502,6 +503,8 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   const actions = {
     info: info?.value,
     remoteWebsites: remoteWebsites?.value,
+    remoteActions: remoteActions?.value,
+    branchStates,
     openRemote: (remote: string) => {
       void rpc('openRemoteWebsite', { root, remote }).catch(error => setFailure(error.message));
     },

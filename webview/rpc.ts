@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { QueryActivity } from './queryActivity';
 import type { MergeResolutionResult } from '../src/resolveMerge';
-import type { CommitMessageRequest, RemoteWebsite } from '../src/types';
+import type { CommitMessageRequest, RemoteBranchActions, RemoteWebsite } from '../src/types';
 import type { ConflictChoice, ConflictVersions, RebaseAction, IntegrationResult, IntegrationState } from '../src/types';
 import type { BatchBranchAction, CommitDetails, SelectedBranch, SnapshotEntry, SnapshotPreview, StashAction, StashEntry } from '../src/types';
 import type { DiffOptions, DiffPreview, Change, Commit, HistoryOrder, HistoryPage, LocalBranchStatus, Operation, RepositoryInfo, LayoutChange, RepositoryLayout, Submodule, Worktree } from '../src/types';
@@ -47,6 +47,7 @@ export type Methods = {
   status: [Root, Change[]];
   info: [Root, RepositoryInfo];
   remoteWebsites: [Root, Record<string, RemoteWebsite>];
+  remoteBranchActions: [Root, Record<string, RemoteBranchActions>];
   openRemoteWebsite: [Root & { remote: string }, void];
   openTerminal: [Root, void];
   revealRepository: [Root, void];
@@ -106,7 +107,7 @@ window.addEventListener('message', ({ data }) => {
 
 const queryActivity = new QueryActivity();
 const loadingMethods = new Set<keyof Methods>([
-  'repos', 'repositoryLayout', 'integrationState', 'pendingMergeSetup', 'info', 'remoteWebsites', 'status', 'submodules',
+  'repos', 'repositoryLayout', 'integrationState', 'pendingMergeSetup', 'info', 'remoteWebsites', 'remoteBranchActions', 'status', 'submodules',
   'worktrees', 'stashes', 'localBranchStatus', 'branchActivity', 'recentHistory', 'history', 'findCommit',
   'files', 'diffPreview', 'diff', 'commitDetails', 'snapshotEntries', 'snapshotPreview', 'amendStaged',
   'lastCommitMessage', 'conflictVersions',

@@ -22,7 +22,7 @@ import { Repositories } from './repositories';
 import { columns, PanelPlacement, type Layout } from './panelPlacement';
 import { isInside, moduleParent, openableSubmodule, submodules } from './submodules';
 import { availableWorktreeBranches, createWorktree, deleteWorktree, openableWorktree, worktreeFolderError, worktreeForDeletion, worktrees } from './worktrees';
-import { branchActivity, branchDeletionStatus, createLocalBranch, editLocalBranch, localBranchStatus, operate, repositoryInfo, type ConfirmForcePush, type ConfirmSubmodulePush, type BranchEdit } from './operations';
+import { branchActivity, branchDeletionStatus, createLocalBranch, editLocalBranch, localBranchStatus, operate, remoteBranchActions, repositoryInfo, type ConfirmForcePush, type ConfirmSubmodulePush, type BranchEdit } from './operations';
 import { branchOrders, unmergedDeleteTarget, type BranchOrder, type Change, type Operation, type RepositoryLayout } from './types';
 
 function historyOrder(value: unknown) {
@@ -548,6 +548,7 @@ export function activate(context: vscode.ExtensionContext) {
         }
         case 'info': return repositoryInfo(root);
         case 'remoteWebsites': return remoteWebsites(root);
+        case 'remoteBranchActions': return remoteBranchActions(root);
         case 'openTerminal': {
           if (!closed) vscode.window.createTerminal({ name: 'Hunkmunk · ' + path.basename(root), cwd: root }).show();
           return;

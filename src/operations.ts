@@ -2,7 +2,8 @@ import { branchNameError, git, withRepositoryWrite } from './git';
 import { withAutoStash } from './autoStash';
 import { modifiedSubmodules, openableSubmodule, updateCheckoutSubmodules, withPreservedSubmoduleIndex } from './submodules';
 import { pendingSubmodulePushes } from './submodulePush';
-import type { LocalBranchStatus, Operation, RepositoryInfo, SelectedBranch } from './types';
+import { remoteRepository } from './remoteWebsites';
+import type { LocalBranchStatus, Operation, RemoteBranchActions, RepositoryInfo, SelectedBranch } from './types';
 
 interface Tracking {
   remote: string;
@@ -58,6 +59,44 @@ export async function repositoryInfo(root: string): Promise<RepositoryInfo> {
   return (await readRefs(root)).info;
 }
 
+export async function remoteBranchActions(root: string): Promise<Record<string, RemoteBranchActions>> {
+  const [remoteText, heads] = await Promise.all([
+    git(root, ['remote']),
+    git(root, ['for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)', 'refs/remotes/**/HEAD']),
+  ]);
+  const result: Record<string, RemoteBranchActions> = Object.create(null);
+  for (const remote of remoteText.split('\n').filter(Boolean)) result[remote] = { mergedTips: [] };
+  await Promise.all(Object.keys(result).map(async remote => {
+    try {
+      const urls = (await git(root, ['remote', 'get-url', '--push', '--all', remote])).trimEnd().split('\n');
+      if (urls.length !== 1) {
+        result[remote].supportsPullRequests = false;
+        result[remote].pullRequestReason = 'This remote has multiple push URLs. Choose a remote with one PR destination.';
+      } else {
+        remoteRepository(urls[0]);
+        result[remote].supportsPullRequests = true;
+      }
+    } catch {
+      result[remote].supportsPullRequests = false;
+      result[remote].pullRequestReason = 'PR links are not supported for this remote’s push URL.';
+    }
+  }));
+  const walks = new Map<string, Promise<string[]>>();
+  for (const row of heads.split('\n').filter(Boolean)) {
+    const [alias, ref, tip] = row.split('\0');
+    const remote = alias.slice('refs/remotes/'.length, -'/HEAD'.length);
+    if (!Object.hasOwn(result, remote) || !ref.startsWith(`refs/remotes/${remote}/`)) continue;
+    let merged = walks.get(tip);
+    if (!merged) {
+      merged = git(root, ['for-each-ref', '--merged=' + tip, '--format=%(objectname)', 'refs/heads/', 'refs/remotes/'])
+        .then(text => [...new Set(text.split('\n').filter(Boolean))]);
+      walks.set(tip, merged);
+    }
+    result[remote] = { ...result[remote], defaultRef: ref, defaultTip: tip, mergedTips: await merged };
+  }
+  return result;
+}
+
 async function readBranchTracking(root: string, pattern: string) {
   const refs = await git(root, ['for-each-ref',
     '--format=%(refname)%00%(objectname)%00%(upstream)%00%(upstream:track,nobracket)%00%(if)%(worktreepath)%(then)occupied%(end)%00%(upstream:remotename)%00%(upstream:remoteref)', pattern]);
@@ -96,19 +135,21 @@ export async function localBranchStatus(root: string, head: string | null, ref =
     }
     return walk;
   }
-  const [mergedIntoHead, refs, remoteNames, remoteHeads, initialBranch] = await Promise.all([
+  const [mergedIntoHead, refs, remoteNames, refText, initialBranch] = await Promise.all([
     head ? mergedTips(head) : new Set<string>(),
     readBranchTracking(root, ref),
     git(root, ['remote']),
-    git(root, ['for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)', 'refs/remotes/**/HEAD']),
+    git(root, ['for-each-ref', '--format=%(refname)%00%(symref)%00%(objectname)', 'refs/heads/', 'refs/remotes/']),
     git(root, ['config', '--default', '', '--get', 'init.defaultBranch']),
   ]);
   const remotes = remoteNames.split('\n').filter(Boolean);
   const fallback = remotes.includes('origin') ? 'origin' : remotes.length === 1 ? remotes[0] : undefined;
   const defaults = new Map<string, { name: string; tip: string }>();
+  const tips = new Map<string, string>();
   const defaultNames = new Set(['main', 'master', initialBranch.trimEnd()]);
-  for (const line of remoteHeads.split('\n').filter(Boolean)) {
+  for (const line of refText.split('\n').filter(Boolean)) {
     const [alias, target, tip] = line.split('\0');
+    tips.set(alias, tip);
     const remote = alias.slice('refs/remotes/'.length, -'/HEAD'.length);
     if (remotes.includes(remote) && target.startsWith('refs/remotes/' + remote + '/')) {
       defaults.set(remote, { name: target.slice('refs/remotes/'.length), tip });
@@ -119,7 +160,7 @@ export async function localBranchStatus(root: string, head: string | null, ref =
   for (const { ref, tip, upstream, upstreamState, counts, checkedOut, remote: trackingRemote, sync } of refs) {
     const remote = trackingRemote && trackingRemote !== '.' ? trackingRemote : fallback;
     const target = remote ? defaults.get(remote) : undefined;
-    result[ref] = { tip, upstream, upstreamState, counts, sync, mergedIntoHead: mergedIntoHead.has(tip), checkedOut,
+    result[ref] = { tip, upstream, upstreamTip: tips.get(upstream), upstreamState, counts, sync, mergedIntoHead: mergedIntoHead.has(tip), checkedOut,
       isDefaultBranch: defaultNames.has(ref.slice('refs/heads/'.length)),
       mergedIntoRemoteDefault: target && (await mergedTips(target.tip)).has(tip) ? target.name : undefined };
   }
