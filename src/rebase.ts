@@ -1,8 +1,9 @@
-import { lstat, readFile, readdir } from 'node:fs/promises';
+import { lstat, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { git, withRepositoryWrite } from './git';
 import { verifyTarget } from './branchTarget';
 import { blobPreview } from './commitInspector';
+import { modifiedMergeSubmodules, modifiedSubmodules, synchronizeMergedSubmodules } from './submodules';
 import type { ConflictChoice, ConflictVersions, RebaseAction, IntegrationResult, IntegrationState } from './types';
 
 async function metadata(dir: string, name: string) {
@@ -38,7 +39,7 @@ export async function rebaseState(root: string) {
 
 const unmerged = (root: string) => git(root, ['ls-files', '-u', '-z']);
 async function runIntegration(root: string, kind: 'merge' | 'rebase', args: string[]): Promise<IntegrationResult> {
-  const options = kind === 'rebase' ? ['-c', 'rebase.updateRefs=false'] : [];
+  const options = kind === 'rebase' ? ['-c', 'rebase.updateRefs=false'] : ['-c', 'submodule.recurse=false'];
   try {
     await git(root, ['-c', 'core.editor=true', ...options, kind, ...args], undefined, 0);
   } catch (error) {
@@ -68,9 +69,10 @@ export function startMerge(root: string, branch: string, head: string, target: s
   return withRepositoryWrite(root, async () => {
     if (target === head) throw new Error('Select a different commit.');
     await verifyTarget(root, branch, head, target, ref);
+    const preserved = await modifiedSubmodules(root);
     const source = ref?.replace(/^refs\/(heads|remotes)\//, '') ?? target.slice(0, 10);
-    return runIntegration(root, 'merge', ['--ff', '--commit', '--no-squash', '--no-edit', '--no-overwrite-ignore',
-      autoStash ? '--autostash' : '--no-autostash', '-m', `Merge ${source} into ${branch}`, '--', target]);
+    return mergeAndSynchronize(root, ['--ff', '--commit', '--no-squash', '--no-edit', '--no-overwrite-ignore',
+      autoStash ? '--autostash' : '--no-autostash', '-m', `Merge ${source} into ${branch}`, '--', target], preserved);
   });
 }
 
@@ -79,8 +81,51 @@ export function resumeMerge(root: string, action: 'continue' | 'abort', token: s
     const state = await integrationState(root);
     if (state?.kind !== 'merge' || state.token !== token) throw new Error('The merge changed. Review Local Changes and try again.');
     if (action === 'continue' && await unmerged(root)) throw new Error('Resolve each conflicted file before completing the merge.');
-    return runIntegration(root, 'merge', ['--' + action]);
+    const dir = (await git(root, ['rev-parse', '--absolute-git-dir'])).trimEnd();
+    const saved = await metadata(dir, 'hunkmunk-merge-submodules.json');
+    let preserved = await modifiedMergeSubmodules(root);
+    if (saved) {
+      const snapshot = JSON.parse(saved) as { token?: string; paths?: string[]; conflicts?: string[] };
+      if (snapshot.token === state.token && Array.isArray(snapshot.paths) && snapshot.paths.every(path => typeof path === 'string')) {
+        preserved = new Set([...snapshot.paths, ...preserved]);
+        if (action === 'continue' && Array.isArray(snapshot.conflicts) && snapshot.conflicts.every(path => typeof path === 'string')) {
+          await recordResolvedConflicts(dir, snapshot.conflicts);
+        }
+      }
+    }
+    return mergeAndSynchronize(root, ['--' + action], preserved);
   });
+}
+
+async function recordResolvedConflicts(dir: string, paths: string[]) {
+  if (!paths.length) return;
+  const message = await metadata(dir, 'MERGE_MSG');
+  // Quote unusual names so a filename cannot introduce extra message lines.
+  const section = 'Conflicts resolved:\n' + paths.map(path => '- ' + (/[\r\n\t]/.test(path) ? JSON.stringify(path) : path)).join('\n');
+  if (message.includes(section)) return; // A failed commit can be retried.
+  const newline = message.indexOf('\n');
+  const subject = newline < 0 ? message : message.slice(0, newline);
+  const rest = newline < 0 ? '' : message.slice(newline).trimStart();
+  await writeFile(join(dir, 'MERGE_MSG'), subject + '\n\n' + section + (rest ? '\n\n' + rest : '') + '\n');
+}
+
+async function mergeAndSynchronize(root: string, args: string[], preserved: Set<string>) {
+  const result = await runIntegration(root, 'merge', args);
+  const dir = (await git(root, ['rev-parse', '--absolute-git-dir'])).trimEnd();
+  const snapshot = join(dir, 'hunkmunk-merge-submodules.json');
+  if (result.paused) {
+    // Keep the pre-merge exclusions across reloads and merge completion/abort.
+    const conflicts = (await git(root, ['diff', '--name-only', '--diff-filter=U', '-z'])).split('\0').filter(Boolean);
+    await writeFile(snapshot, JSON.stringify({ token: (await integrationState(root))?.token, paths: [...preserved], conflicts }));
+  }
+  try {
+    await synchronizeMergedSubmodules(root, preserved);
+  } catch (error) {
+    throw new Error(`The merge ${result.paused ? 'is paused for resolution' : 'finished'}, but submodules could not be fully synchronized.\n${error}`);
+  } finally {
+    if (!result.paused) await rm(snapshot, { force: true });
+  }
+  return result;
 }
 
 async function conflictStages(root: string, path: string) {
@@ -104,7 +149,18 @@ export async function conflictVersions(root: string, path: string): Promise<Conf
     return file.mode === '160000' ? { notice: 'Submodule commit ' + file.oid } : blobPreview(root, file.oid);
   }
   const [current, incoming] = await Promise.all([preview('2'), preview('3')]);
-  return { token, current, incoming };
+  return { token, current, incoming, ...([...stages.values()].some(entry => entry.mode === '160000') ? { submodule: true } : {}) };
+}
+
+async function synchronizeResolvedConfiguration(root: string, path: string) {
+  if (path !== '.gitmodules') return;
+  const dir = (await git(root, ['rev-parse', '--absolute-git-dir'])).trimEnd();
+  const saved = await metadata(dir, 'hunkmunk-merge-submodules.json');
+  if (!saved) return;
+  const snapshot = JSON.parse(saved) as { token: string; paths: string[] };
+  if (snapshot.token === (await integrationState(root))?.token) {
+    await synchronizeMergedSubmodules(root, new Set(snapshot.paths));
+  }
 }
 
 export function resolveConflict(root: string, path: string, choice: ConflictChoice, token: string) {
@@ -119,6 +175,7 @@ export function resolveConflict(root: string, path: string, choice: ConflictChoi
       });
       if (item?.isDirectory() && !gitlink) throw new Error('The conflicted file has been replaced with a directory. Review it in the editor before staging.');
       await git(root, ['add', '-A', '--', path]);
+      await synchronizeResolvedConfiguration(root, path);
       return;
     }
     const stage = choice === 'current' ? '2' : '3';
@@ -129,5 +186,11 @@ export function resolveConflict(root: string, path: string, choice: ConflictChoi
     }
     if (file.mode !== '160000') await git(root, ['checkout', '--no-recurse-submodules', choice === 'current' ? '--ours' : '--theirs', '--', path]);
     await git(root, ['update-index', '--add', '--cacheinfo', file.mode, file.oid, path]);
+    await synchronizeResolvedConfiguration(root, path);
+    if (file.mode === '160000') {
+      // Accepting a recorded gitlink should also show that commit in its
+      // checkout. Internal edits remain protected by Git's normal checkout checks.
+      await synchronizeMergedSubmodules(root, new Set(), path);
+    }
   });
 }

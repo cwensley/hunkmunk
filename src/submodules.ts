@@ -61,6 +61,50 @@ export async function updateCheckoutSubmodules(root: string, preserved: Set<stri
   }
 }
 
+export async function synchronizeMergedSubmodules(root: string, preserved: Set<string>, only?: string) {
+  // Conflict markers make .gitmodules invalid configuration until it is resolved.
+  if (await git(root, ['ls-files', '-u', '-z', '--', '.gitmodules'])) return;
+  const modules = (await submodules(root)).filter(module => !preserved.has(module.path) && (!only || module.path === only));
+  if (!modules.length) return;
+  const index = new Map<string, string>();
+  for (const entry of (await git(root, ['ls-files', '--stage', '-z', '--', ...modules.map(module => module.path)])).split('\0')) {
+    const match = /^160000 ([0-9a-f]+) 0\t([\s\S]+)$/.exec(entry);
+    if (match) index.set(match[2], match[1]);
+  }
+  const changed: string[] = [];
+  for (const module of modules) {
+    const target = index.get(module.path);
+    // Unresolved gitlinks have stages 1–3 instead of stage 0. Leave their
+    // checkouts available for a manual merge inside the submodule.
+    if (!target || preserved.has(module.path) || (only && module.path !== only)) continue;
+    if (module.initialized) {
+      const child = await openableSubmodule(root, module.path);
+      if ((await git(child, ['rev-parse', '--verify', 'HEAD'])).trim() === target) continue;
+    }
+    changed.push(module.path);
+  }
+  if (changed.length) await git(root, ['submodule', 'update', '--init', '--recursive', '--checkout', '--', ...changed], undefined, 120_000);
+}
+
+export async function modifiedMergeSubmodules(root: string): Promise<Set<string>> {
+  const modified = new Set<string>();
+  if (await git(root, ['ls-files', '-u', '-z', '--', '.gitmodules'])) return modified;
+  const modules = (await submodules(root)).filter(module => module.initialized);
+  if (!modules.length) return modified;
+  const index = new Map<string, string>();
+  for (const entry of (await git(root, ['ls-files', '--stage', '-z', '--', ...modules.map(module => module.path)])).split('\0')) {
+    const match = /^160000 ([0-9a-f]+) (0|2)\t([\s\S]+)$/.exec(entry);
+    if (match) index.set(match[3], match[1]);
+  }
+  for (const module of modules) {
+    const child = await openableSubmodule(root, module.path);
+    const target = index.get(module.path);
+    if (await git(child, ['status', '--porcelain=v1', '-z', '--ignore-submodules=none']) ||
+        (target && (await git(child, ['rev-parse', '--verify', 'HEAD'])).trim() !== target)) modified.add(module.path);
+  }
+  return modified;
+}
+
 export async function withPreservedSubmoduleIndex(root: string, preserved: Set<string>, work: () => Promise<void>) {
   const staged: { path: string; oid: string }[] = [];
   for (const name of preserved) {

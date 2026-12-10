@@ -111,6 +111,8 @@ test('merging a remote branch can abort or resolve files and create a two-parent
   assert.equal(git('show', 'HEAD:keep'), 'topic');
   assert.equal(git('show', 'HEAD:take [1]'), 'main');
   assert.equal(git('ls-files', 'deleted'), '');
+  const message = git('show', '-s', '--format=%B');
+  assert.match(message, /^Merge origin\/main into topic\n\nConflicts resolved:\n- deleted\n- edited\n- keep\n- take \[1\]/);
   assert.equal(await integrationState(root), null);
 });
 
@@ -136,5 +138,6 @@ test('a clean divergent merge commits immediately and reapplies tracked edits wi
   assert.deepEqual(await startMerge(root, 'topic', head, incoming, 'refs/heads/docs', true), { paused: false, conflicts: false });
   assert.equal(git('rev-list', '-1', '--parents', 'HEAD').split(' ').slice(1).join(' '), head + ' ' + incoming);
   assert.equal(git('show', 'HEAD:notes'), 'new documentation');
+  assert.ok(!git('show', '-s', '--format=%B').includes('Conflicts resolved:'));
   assert.match(git('diff'), /work in progress/);
 });
