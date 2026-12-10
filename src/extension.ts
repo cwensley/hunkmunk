@@ -5,6 +5,9 @@ import { lstat, realpath } from 'node:fs/promises';
 import * as git from './git';
 import { resetBranch, type ResetMode } from './branchTarget';
 import { OperationLog } from './operationLog';
+import { CommitMessageRequests } from './commitMessageRequests';
+import { branchRemote, mergeResolutionBranch, prepareMergeResolution } from './resolveMerge';
+import { clearPendingMergeSetup, lookupMergePullRequest, pullRequestBaseRef, readPendingMergeSetup } from './mergePullRequest';
 import { hideApplication } from './nativeApplication';
 import { openBranchPullRequest } from './pullRequests';
 import { remoteWebsite, remoteWebsites } from './remoteWebsites';
@@ -173,6 +176,7 @@ export function activate(context: vscode.ExtensionContext) {
     const webview = view.webview;
     let closed = false;
     const panelClosed = new AbortController();
+    const commitMessages = new CommitMessageRequests();
     let allowed = new Set<string>();
     let observation = 0;
     let firstLocation = true;
@@ -254,6 +258,80 @@ export function activate(context: vscode.ExtensionContext) {
       };
       switch (method) {
         case 'integrationState': return integrationState(root);
+        case 'pendingMergeSetup': {
+          const saved = await readPendingMergeSetup(root);
+          const path = saved?.path ?? saved?.pr.submodules[0]?.path;
+          return saved && path ? { ref: 'refs/heads/' + saved.branch, path, branch: saved.branch } : null;
+        }
+        case 'dismissMergeSetup': return clearPendingMergeSetup(root);
+        case 'pendingCommitMessage': return commitMessages.current(root);
+        case 'respondCommitMessage': {
+          if (typeof params.id !== 'string') throw new Error('Choose the pending commit.');
+          if (params.cancel === true) commitMessages.respond(root, params.id, undefined);
+          else {
+            if (typeof params.message !== 'string' || typeof params.description !== 'string' ||
+                params.message.includes('\0') || params.description.includes('\0')) throw new Error('Enter a valid commit message and description.');
+            commitMessages.respond(root, params.id, { message: params.message, description: params.description });
+          }
+          return;
+        }
+        case 'prepareMergeResolution': {
+          const { ref } = params;
+          const tip = commitHash(params.tip);
+          if (typeof ref !== 'string' || !/^refs\/(heads|remotes)\/.+/.test(ref) || ref.includes('\0')) throw new Error('Select a branch.');
+          const info = await repositoryInfo(root);
+          if (info.branchTips[ref] !== tip) throw new Error('The selected branch moved. Refresh and try again.');
+          const plan = mergeResolutionBranch(info, ref);
+          const headRef = ref.startsWith('refs/remotes/') ? ref : info.localUpstreams[plan.branch] ?? ref;
+          const headRemote = branchRemote(info, headRef);
+          const headBranch = headRemote ? headRef.slice(('refs/remotes/' + headRemote + '/').length) : plan.branch;
+          const pending = await readPendingMergeSetup(root, plan.branch);
+          const pr = pending?.pr ?? await lookupMergePullRequest(root, headBranch);
+          if (closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
+          const baseRef = pending?.source ?? (pr && await pullRequestBaseRef(root, info, pr));
+          const preferred = info.branch && info.branch !== plan.branch
+            ? info.localUpstreams[info.branch] ?? 'refs/heads/' + info.branch : undefined;
+          const choices = Object.entries(info.branchTips).filter(([name]) => name !== ref && /^refs\/(heads|remotes)\//.test(name))
+            .sort(([a], [b]) => a === preferred ? -1 : b === preferred ? 1 : a.localeCompare(b))
+            .map(([name, hash]) => ({ label: name.replace(/^refs\/(heads|remotes)\//, ''),
+              description: name.startsWith('refs/heads/') ? 'Local branch' : 'Remote branch', ref: name, detail: hash.slice(0, 10) }));
+          if (!baseRef && !choices.length) throw new Error('No other branch is available to merge. Fetch your remote branches first.');
+          const source = baseRef ? { label: baseRef.replace(/^refs\/remotes\//, ''), ref: baseRef } : await vscode.window.showQuickPick(choices,
+            { title: `Resolve merge conflicts on ${plan.branch}`, placeHolder: 'Choose the branch to merge in (gh PR information is unavailable)' });
+          if (!source) return null;
+          const sourceName = source.label;
+          const submoduleSteps = pr?.submodules.map(module => `• ${module.path}: merge ${module.source} into ${module.branch}`).join('\n');
+          const answer = await vscode.window.showWarningMessage(`Prepare ${plan.branch} to resolve merge conflicts?`, { modal: true,
+            detail: (pr ? `PR #${pr.number}: ${pr.url}\n\n` : '') +
+              `Fetch the involved remotes, ${plan.create ? 'create a tracking branch and switch to' : 'switch to'} ${plan.branch}, and fast-forward its upstream if needed.\n\n` +
+              (submoduleSteps ? `Prepare these submodule merges first:\n${submoduleSteps}\n\nPause inside any conflicted submodule. After those merges are complete, commit only their updated references in the parent.\n\n` : '') +
+              `Update clean submodules, then merge ${sourceName} into ${plan.branch}. Conflicts will open in Local Changes. Existing submodule edits are preserved. This does not push any branches.` }, 'Switch and Merge');
+          if (answer !== 'Switch and Merge' || closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
+          let requestedId: string | undefined;
+          let reviewError: string | undefined;
+          let reviewCancelled = false;
+          try {
+            return await prepareMergeResolution(root, ref, tip, source.ref,
+              vscode.workspace.getConfiguration('hunkmunk', vscode.Uri.file(root)).get<boolean>('autoStash', false),
+              () => !closed && allowed.has(root) && vscode.workspace.isTrusted, pr,
+              async details => {
+                const pending = commitMessages.create(root, details);
+                requestedId = pending.request.id;
+                await webview.postMessage({ event: 'commitMessageRequest', root, request: pending.request });
+                const chosen = await pending.result;
+                reviewCancelled = chosen === undefined;
+                return chosen;
+              });
+          } catch (error) {
+            reviewError = error instanceof Error ? error.message : String(error);
+            throw error;
+          } finally {
+            if (requestedId) {
+              commitMessages.finish(root, requestedId);
+              if (!closed) await webview.postMessage({ event: 'commitMessageFinished', root, id: requestedId, error: reviewError, cancelled: reviewCancelled });
+            }
+          }
+        }
         case 'resetBranch':
         case 'startMerge':
         case 'startRebase': {
@@ -668,6 +746,9 @@ export function activate(context: vscode.ExtensionContext) {
       try {
         const { method, params, operation } = message;
         const root = params.root;
+        if (typeof root === 'string' && typeof operation === 'string' && commitMessages.current(root)) {
+          throw new Error('Finish reviewing the pending commit before starting another operation.');
+        }
         const task = () => dispatch(method, params);
         const result = typeof operation === 'string' && typeof root === 'string' && allowed.has(root) && vscode.workspace.isTrusted
           ? await operations.run(root, operation.slice(0, 200), task) : await task();
@@ -679,6 +760,7 @@ export function activate(context: vscode.ExtensionContext) {
     view.onDidDispose(() => {
       closed = true;
       panelClosed.abort();
+      commitMessages.dispose();
       if (panels.get(moduleRoot) === view) panels.delete(moduleRoot);
       listener.dispose();
       activityListener.dispose();

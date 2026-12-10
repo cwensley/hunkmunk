@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { QueryActivity } from './queryActivity';
-import type { RemoteWebsite } from '../src/types';
+import type { MergeResolutionResult } from '../src/resolveMerge';
+import type { CommitMessageRequest, RemoteWebsite } from '../src/types';
 import type { ConflictChoice, ConflictVersions, RebaseAction, IntegrationResult, IntegrationState } from '../src/types';
 import type { BatchBranchAction, CommitDetails, SelectedBranch, SnapshotEntry, SnapshotPreview, StashAction, StashEntry } from '../src/types';
 import type { DiffOptions, DiffPreview, Change, Commit, HistoryOrder, HistoryPage, LocalBranchStatus, Operation, RepositoryInfo, LayoutChange, RepositoryLayout, Submodule, Worktree } from '../src/types';
@@ -8,6 +9,11 @@ import type { DiffOptions, DiffPreview, Change, Commit, HistoryOrder, HistoryPag
 type Root = { root: string };
 export type Methods = {
   integrationState: [Root, IntegrationState | null];
+  prepareMergeResolution: [Root & { ref: string; tip: string }, MergeResolutionResult | null];
+  pendingMergeSetup: [Root, { ref: string; path: string; branch: string } | null];
+  dismissMergeSetup: [Root, void];
+  pendingCommitMessage: [Root, CommitMessageRequest | null];
+  respondCommitMessage: [Root & { id: string; message?: string; description?: string; cancel?: boolean }, void];
   startRebase: [Root & { branch: string; head: string; target: string; ref?: string }, IntegrationResult | null];
   resumeRebase: [Root & { action: RebaseAction; token: string }, IntegrationResult | null];
   resetBranch: [Root & { branch: string; head: string; target: string; ref?: string }, void | null];
@@ -67,6 +73,8 @@ export type Methods = {
 type Preferences = {
   diffOptions?: DiffOptions;
   showInvisibles?: boolean;
+  pendingMergeSetup?: Record<string, { ref: string; path: string; branch: string }>;
+  reviewDrafts?: Record<string, { generatedMessage: string; summary: string; body: string }>;
   moduleRoot?: string;
   drafts?: Record<string, { summary: string; body: string }>;
   height?: number;
@@ -98,7 +106,7 @@ window.addEventListener('message', ({ data }) => {
 
 const queryActivity = new QueryActivity();
 const loadingMethods = new Set<keyof Methods>([
-  'repos', 'repositoryLayout', 'integrationState', 'info', 'remoteWebsites', 'status', 'submodules',
+  'repos', 'repositoryLayout', 'integrationState', 'pendingMergeSetup', 'info', 'remoteWebsites', 'status', 'submodules',
   'worktrees', 'stashes', 'localBranchStatus', 'branchActivity', 'recentHistory', 'history', 'findCommit',
   'files', 'diffPreview', 'diff', 'commitDetails', 'snapshotEntries', 'snapshotPreview', 'amendStaged',
   'lastCommitMessage', 'conflictVersions',

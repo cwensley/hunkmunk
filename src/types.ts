@@ -44,6 +44,13 @@ export interface DiffOptions {
   ignoreWhitespace: boolean;
 }
 
+export interface CommitMessageRequest {
+  id: string;
+  generatedMessage: string;
+  paths: string[];
+  submitted: boolean;
+}
+
 export interface Worktree {
   path: string;
   name: string;

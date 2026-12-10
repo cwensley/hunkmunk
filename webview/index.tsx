@@ -1,7 +1,7 @@
 import { HeaderMessages, StatusMessage, StatusMessages } from './statusMessages';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import type { Change, Commit, DiffOptions, HistoryOrder, Operation, LayoutChange, RepositoryLayout, StashEntry, Submodule } from '../src/types';
+import type { Change, Commit, CommitMessageRequest, DiffOptions, HistoryOrder, Operation, LayoutChange, RepositoryLayout, StashEntry, Submodule } from '../src/types';
 import { CommitMetadata, InspectorTabs, SnapshotBrowser, tabId, type InspectorTab } from './commitInspector';
 import { Diff } from './diff';
 import type { IntegrationState } from '../src/types';
@@ -255,10 +255,65 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   const [inspector, setInspector] = useState<InspectorTab>('Changes');
   const [histFile, setHistFile] = useState('');
   const [localFile, setLocalFile] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [pendingMergeSetup, setPendingMergeSetup] = useState(() => preferences().pendingMergeSetup?.[root]);
+  function rememberMergeSetup(value?: { ref: string; path: string; branch: string }) {
+    setPendingMergeSetup(value);
+    const pending = { ...preferences().pendingMergeSetup };
+    if (value) pending[root] = value;
+    else delete pending[root];
+    remember({ pendingMergeSetup: pending });
+  }
+  useEffect(() => {
+    if (integration?.value) { setLocal(true); setAmend(null); setLocalFile(''); }
+  }, [integration?.value?.token]);
+  const [commitReview, setCommitReview] = useState<CommitMessageRequest>();
+  const [operationBusy, setBusy] = useState(false);
+  const busy = operationBusy || !!commitReview;
+  useEffect(() => {
+    const listener = ({ data }: MessageEvent) => {
+      if (data?.root !== root) return;
+      if (data.event === 'commitMessageRequest') {
+        setCommitReview(data.request);
+        setLocal(true); setAmend(null); setLocalFile('');
+      } else if (data.event === 'commitMessageFinished') {
+        setCommitReview(current => current?.id === data.id ? undefined : current);
+        if (data.error) setFailure(data.error);
+        else if (!data.cancelled) {
+          const drafts = { ...preferences().reviewDrafts };
+          delete drafts[root];
+          remember({ reviewDrafts: drafts });
+        }
+        refresh();
+      }
+    };
+    window.addEventListener('message', listener);
+    return () => window.removeEventListener('message', listener);
+  }, [root]);
   const locked = useRef(false);
   const menus = useMenu();
   const info = useQuery('info', { root }, revision);
+  const waitingCommit = useQuery('pendingCommitMessage', { root }, revision);
+  useEffect(() => {
+    if (waitingCommit?.value) {
+      setCommitReview(waitingCommit.value);
+      setLocal(true); setAmend(null); setLocalFile('');
+    }
+  }, [waitingCommit?.value]);
+  async function respondToCommitReview(message = '', description = '', cancel = false) {
+    if (!commitReview || commitReview.submitted) return;
+    const id = commitReview.id;
+    setCommitReview({ ...commitReview, submitted: true });
+    try { await rpc('respondCommitMessage', { root, id, message, description, cancel }); }
+    catch (error) {
+      setCommitReview(current => current?.id === id ? { ...current, submitted: false } : current);
+      setFailure(error instanceof Error ? error.message : String(error));
+      throw error;
+    }
+  }
+  const savedMergeSetup = useQuery('pendingMergeSetup', { root }, revision);
+  useEffect(() => {
+    if (savedMergeSetup?.value !== undefined) rememberMergeSetup(savedMergeSetup.value ?? undefined);
+  }, [savedMergeSetup?.value]);
   const remoteWebsites = useQuery('remoteWebsites', { root }, revision);
   const branchStatus = useQuery('localBranchStatus', info?.value?.localBranches.length ? { root, head: info.value.head } : null, revision);
   const branchStates = useMemo(() => describeBranches(info?.value, branchStatus?.value), [info?.value, branchStatus?.value]);
@@ -406,9 +461,20 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
     };
     return run(op.kind === 'push' && op.force ? 'Force pushing…' : labels[op.kind], 'operate', { root, op });
   }
+  function prepareConflicts(ref: string, tip: string) {
+    void run('Preparing merge conflict resolution…', 'prepareMergeResolution', { root, ref, tip }).then(result => {
+      if (!result) return;
+      setLocal(true); setAmend(null); setLocalFile('');
+      rememberMergeSetup(result.pendingSubmodule);
+      if (result.pendingSubmodule) openSubmodule(result.pendingSubmodule.path);
+    }).catch(() => {});
+  }
   function integrationItems(target: string, ref?: string) {
     const repo = info?.value;
-    if (!repo?.branch || !repo.head || !target || integrating) return [];
+    if (!target || integrating) return [];
+    const prepare = ref && /^refs\/(heads|remotes)\//.test(ref)
+      ? [{ label: 'Resolve merge conflicts…', disabled: busy || !integration || !!integration.error, run: () => prepareConflicts(ref, target) }] : [];
+    if (!repo?.branch || !repo.head) return prepare;
     const { branch, head } = repo;
     const name = ref ? ref.replace(/^refs\/(heads|remotes)\//, '') : target.slice(0, 10);
     const disabled = busy || !integration || !!integration.error;
@@ -425,7 +491,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
     items.push({ label: `Reset ${branch} to ${name}…`, disabled, run: () => {
       void run(`Resetting ${branch} to ${name}…`, 'resetBranch', { root, branch, head, target, ref }).catch(() => {});
     } });
-    return items;
+    return [...prepare, ...items];
   }
   function copy(text: string) {
     void rpc('copy', { root, text }).catch((error) => setFailure(error.message));
@@ -576,6 +642,15 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
           revealRepository={() => { void rpc('revealRepository', { root }).catch(error => setFailure(error.message)); }}
           fileManagerLabel={document.body.dataset.platform === 'darwin' ? 'Finder' : document.body.dataset.platform === 'win32' ? 'Explorer' : 'File Manager'}
           clean={() => { void run('Cleaning repository…', 'cleanRepository', { root }).catch(() => {}); }} />
+        {pendingMergeSetup && !commitReview && <section className="rebase-controls" aria-label="Pull request setup paused">
+          <div><strong>PR setup paused</strong><p>Complete the merge in {pendingMergeSetup.path}, then continue preparing {pendingMergeSetup.branch}.</p></div>
+          <button className="bulk" disabled={busy} onClick={() => openSubmodule(pendingMergeSetup.path)}>Open submodule</button>
+          <button className="bulk" disabled={busy || integrating || !info?.value?.branchTips[pendingMergeSetup.ref]}
+            onClick={() => prepareConflicts(pendingMergeSetup.ref, info!.value!.branchTips[pendingMergeSetup.ref])}>Continue PR setup</button>
+          <button className="bulk" disabled={busy} onClick={() => {
+            void rpc('dismissMergeSetup', { root }).then(() => { rememberMergeSetup(); refresh(); }).catch(error => setFailure(error.message));
+          }}>Dismiss</button>
+        </section>}
         {integration?.error && <StatusMessage message={integration.error} />}
         {integration?.value && <IntegrationControls state={integration.value} busy={busy} conflicts={status?.value && conflicts.length}
           act={action => {
@@ -763,6 +838,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
           </div>
           {fileDivider}
           {local && file?.group === 'conflict' ? <ConflictPane key={file.path} root={root} path={file.path} state={integration?.value}
+            openSubmodule={() => openSubmodule(file.path)}
             revision={worktreeRevision} busy={busy} resolve={(choice, token) => {
               void run('Resolving conflict…', 'resolveConflict', { root, path: file.path, choice, token }).catch(() => {});
             }} open={() => { void rpc('openConflictFile', { root, path: file.path }).catch(error => setFailure(error.message)); }} /> : <Diff
@@ -781,8 +857,10 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
           if (pair && tab !== 'Changes') chooseRevisions([pair[1].key]);
           setInspector(tab);
         }} />}
-        {local && !integrating && (
+        {(commitReview || (local && !integrating)) && (
           <CommitComposer
+            review={commitReview && { ...commitReview, submit: (message, description) => respondToCommitReview(message, description),
+              cancel: () => respondToCommitReview('', '', true) }}
             root={root}
             head={info?.value?.head ?? null}
             stagedCount={localEntries?.filter(c => c.group === 'staged').length}

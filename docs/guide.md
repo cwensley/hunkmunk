@@ -128,7 +128,13 @@ Resetting to the current tip can unstage changes with Mixed or discard tracked c
 
 ### Merge
 
+Right-click a local or remote branch in the tree or graph and choose **Resolve merge conflicts…** to prepare that branch for a PR merge. When GitHub CLI (`gh`) is installed and signed in, Hunkmunk looks up the branch's PR and selects its target branch automatically. Otherwise, choose the branch to merge in. Review the plan, then choose **Switch and Merge**: Hunkmunk fetches the involved remotes, switches to the selected branch (creating a tracking checkout if needed), fast-forwards its upstream, updates clean submodules, and starts the merge. Divergent local/upstream history requires review rather than an automatic reset.
+
+For merge-down PRs with submodule setup instructions, the plan also names each submodule's source and destination branches. Hunkmunk prepares those submodule merges first. If one conflicts, it opens that submodule and pauses the parent setup. Complete the submodule merge, return to the parent, and choose **Continue PR setup**. The pending plan survives reloads. Once the submodule merges are complete, the normal bottom commit form opens with the generated message and an optional multiline description. Edit the fields and choose **Commit submodules and continue**, or leave the message blank to use the generated one. **Cancel setup** stops before the parent commit. Your regular commit draft is kept separate. Hunkmunk commits only the updated submodule references, leaving unrelated staged files out of that commit, and merges the PR's target branch. Setup does not push; use the usual Push action afterward.
+
 **Merge … into …** merges into the checkout: fast-forward when possible, otherwise a merge commit. On conflicts, Local Changes shows both versions. Edit and stage a resolution, or choose a whole-file resolution below. Finish with **Complete merge**, or cancel with **Abort merge**.
+
+Merging synchronizes clean submodules to their recorded commits, including when other files have conflicts. Only changed gitlinks need an update, and intentionally modified or unresolved submodules are left alone. Completing or aborting the merge synchronizes the remaining clean checkouts too. A submodule conflict offers **Open submodule** to perform its branch merge and **Use submodule’s current commit** to stage that merge back in the parent; **Keep current** and **Accept incoming** also update the clean checkout to the chosen commit.
 
 ### Rebase
 

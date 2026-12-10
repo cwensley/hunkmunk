@@ -21,8 +21,11 @@
 }
 .composer textarea { resize: vertical; max-height: 20vh; }
 .composer input:focus, .composer textarea:focus { outline: 1px solid var(--vscode-focusBorder); }
-.composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.composer-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .composer-actions small { color: var(--subtle); }
+.composer-buttons { display: flex; gap: 6px; flex-wrap: wrap; max-width: 100%; margin-left: auto; }
+.composer-actions .composer-cancel { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); }
+.composer-actions .composer-cancel:hover:enabled { background: var(--vscode-button-secondaryHoverBackground); }
 .composer-actions button {
   padding: 5px 12px;
   border-radius: 3px;

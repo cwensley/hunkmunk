@@ -22,9 +22,10 @@ export function IntegrationControls({ state, conflicts, busy, act }: {
   </section>;
 }
 
-export function ConflictPane({ root, path, revision, state, busy, resolve, open }: {
+export function ConflictPane({ root, path, revision, state, busy, resolve, open, openSubmodule }: {
   root: string; path: string; revision: number; state?: IntegrationState | null; busy: boolean;
   resolve: (choice: ConflictChoice, token: string) => void; open: () => void;
+  openSubmodule: () => void;
 }) {
   const versions = useQuery('conflictVersions', { root, path }, revision);
   const data = versions?.value;
@@ -48,8 +49,11 @@ export function ConflictPane({ root, path, revision, state, busy, resolve, open 
         {side('Current', 'current', data.current)}
         {side('Incoming', 'incoming', data.incoming)}
       </div>
-      <div className="conflict-actions"><button className="bulk" disabled={busy} onClick={open}>Open file in editor</button>
-        <button className="bulk" disabled={busy} onClick={() => resolve('edited', data.token)}>Stage edited file as resolved</button></div>
+      {data.submodule && <p className="conflict-help">Merge the required branches inside the submodule, then use its merged commit to resolve this parent conflict.</p>}
+      <div className="conflict-actions"><button className="bulk" disabled={busy} onClick={data.submodule ? openSubmodule : open}>
+        {data.submodule ? 'Open submodule' : 'Open file in editor'}</button>
+        <button className="bulk" disabled={busy} onClick={() => resolve('edited', data.token)}>
+          {data.submodule ? 'Use submodule’s current commit' : 'Stage edited file as resolved'}</button></div>
     </>}
   </section>;
 }
