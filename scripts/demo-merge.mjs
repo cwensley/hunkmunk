@@ -17,6 +17,8 @@ const cleanModule = 'modules/clean-update';
 const missingModule = 'modules/restore-checkout';
 const removedModule = 'modules/removed-module';
 const addedModule = 'modules/new-module';
+const integrationContents = (title, footer) => `title = ${title}\n` +
+  Array.from({ length: 15 }, (_, i) => `shared integration setting ${i + 1}\n`).join('') + `footer = ${footer}\n`;
 
 // Isolate this generated playground from global hooks, signing, and Git env overrides.
 for (const key of Object.keys(process.env)) if (key.startsWith('GIT_')) delete process.env[key];
@@ -55,7 +57,9 @@ Its saved offline PR plan is a fixture, not a real GitHub PR.
    under Staged are real merge changes; they should not have extra unstaged
    modified or missing entries. A removed checkout may remain as an untracked
    directory so its files are not silently deleted; inspect it before discarding.
-6. Resolve integration.txt and click Complete merge.
+6. Resolve the two separate conflicts in integration.txt. Try Use left on one,
+   Use right or both on the other, and Previous/Next conflict navigation.
+   Save and stage the resolution, then click Complete merge.
 7. Optionally push ${branch}. Accept Yes — push submodules first to exercise
    dependency pushes. Both pushes go only to the sample's local bare remotes.
 
@@ -126,20 +130,20 @@ async function generate() {
       git(join(destination, name), 'checkout', '--detach', firstSupport);
     }
     await writeFile(join(destination, 'README.md'), walkthrough);
-    await writeFile(join(destination, 'integration.txt'), 'title = shared base\n');
+    await writeFile(join(destination, 'integration.txt'), integrationContents('shared base', 'shared base'));
     git(destination, 'add', '.'); git(destination, 'commit', '-qm', 'Start the integration walkthrough');
     git(destination, 'init', '--bare', '-q', '--initial-branch=main', '--template=', parentRemote);
     git(destination, 'remote', 'add', 'origin', parentRemote);
     git(destination, 'push', '-qu', 'origin', 'main');
     git(destination, 'switch', '-c', branch);
-    await writeFile(join(destination, 'integration.txt'), 'title = feature branch\n');
+    await writeFile(join(destination, 'integration.txt'), integrationContents('feature branch', 'feature footer'));
     git(destination, 'commit', '-qam', 'Change the integration title on the feature branch');
     git(destination, 'push', '-qu', 'origin', branch);
     git(destination, 'switch', 'main');
     for (const name of [cleanModule, missingModule]) git(join(destination, name), 'checkout', '--detach', nextSupport);
     git(destination, 'submodule', 'add', supportRemote, addedModule);
     git(destination, 'rm', '-f', removedModule);
-    await writeFile(join(destination, 'integration.txt'), 'title = main branch\n');
+    await writeFile(join(destination, 'integration.txt'), integrationContents('main branch', 'main footer'));
     git(destination, 'add', '.');
     git(destination, 'commit', '-qm', 'Change the integration title and clean submodules on main');
     git(destination, 'push', '-q');

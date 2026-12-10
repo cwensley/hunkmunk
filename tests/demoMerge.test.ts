@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { integrationState, conflictVersions, resolveConflict, resumeMerge } from '../src/rebase';
+import { integrationState, conflictVersions, resolveConflict, resumeMerge, saveConflictResolution } from '../src/rebase';
+import { chooseMergeSides, parseMergeText } from '../src/mergeText';
 import { readPendingMergeSetup } from '../src/mergePullRequest';
 import { prepareMergeResolution } from '../src/resolveMerge';
 import { status } from '../src/git';
@@ -60,7 +61,14 @@ test('the real walkthrough generator exercises submodule resolution, parent cont
   }
   assert.ok(merging.some(change => change.path === 'modules/removed-module' && change.group === 'staged' && change.status === 'D'));
   assert.equal(git(root, 'rev-parse', 'HEAD:modules/widget'), childCommit);
-  await resolveConflict(root, 'integration.txt', 'current', (await conflictVersions(root, 'integration.txt')).token);
+  const versions = await conflictVersions(root, 'integration.txt');
+  const parts = parseMergeText(versions.working!.text)!;
+  assert.equal(parts.filter(part => part.kind === 'conflict').length, 2);
+  let index = 0;
+  const resolution = parts.map(part => part.kind === 'context' ? part.text : chooseMergeSides(part, ++index === 1, index === 2)).join('');
+  await saveConflictResolution(root, 'integration.txt', versions.token, versions.working!.token, resolution);
+  assert.match(readFileSync(join(root, 'integration.txt'), 'utf8'), /^title = feature branch\n/);
+  assert.match(readFileSync(join(root, 'integration.txt'), 'utf8'), /footer = main footer\n$/);
   await resumeMerge(root, 'continue', (await integrationState(root))!.token);
   const message = git(root, 'show', '-s', '--format=%B');
   assert.match(message, /Conflicts resolved:\n- integration\.txt/);
