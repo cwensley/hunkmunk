@@ -11,7 +11,7 @@ import { clearPendingMergeSetup, lookupMergePullRequest, pullRequestBaseRef, rea
 import { hideApplication } from './nativeApplication';
 import { openBranchPullRequest } from './pullRequests';
 import { remoteWebsite, remoteWebsites } from './remoteWebsites';
-import { conflictVersions, integrationState, resumeMerge, startMerge, resolveConflict, resumeRebase, startRebase } from './rebase';
+import { conflictVersions, integrationState, resumeMerge, startMerge, resolveConflict, saveConflictResolution, resumeRebase, startRebase } from './rebase';
 import { applyBranchSelection } from './branchSelection';
 import { createStash, editStash, listStashes } from './stashes';
 import { pickCommit } from './commitPicker';
@@ -405,15 +405,22 @@ export function activate(context: vscode.ExtensionContext) {
           await vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true });
           return;
         }
+        case 'saveConflictResolution':
         case 'resolveConflict': {
           const { path, choice, token } = params;
-          if (!validPath(path) || typeof token !== 'string' || (choice !== 'current' && choice !== 'incoming' && choice !== 'edited')) {
+          const saving = method === 'saveConflictResolution';
+          if (!validPath(path) || typeof token !== 'string' || (!saving && choice !== 'current' && choice !== 'incoming' && choice !== 'edited')) {
             throw new Error('Select a conflicted file and a resolution.');
           }
           const uri = vscode.Uri.joinPath(vscode.Uri.file(root), path);
           if (vscode.workspace.textDocuments.some(doc => doc.isDirty && doc.uri.toString() === uri.toString())) {
             throw new Error('Save or revert the open file before resolving its conflict.');
           }
+          if (saving) {
+            if (typeof params.workingToken !== 'string' || typeof params.text !== 'string') throw new Error('Choose a file resolution.');
+            return saveConflictResolution(root, path, token, params.workingToken, params.text);
+          }
+          if (choice !== 'current' && choice !== 'incoming' && choice !== 'edited') throw new Error('Choose a conflict resolution.');
           return resolveConflict(root, path, choice, token);
         }
         case 'operationStatus': return operations.current(root);

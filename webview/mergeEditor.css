@@ -1,0 +1,19 @@
+.merge-editor { display: flex; flex: 1; min-height: 160px; flex-direction: column; overflow: hidden; }
+.merge-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--edge); }
+.merge-toolbar button, .merge-block-title button { margin-left: 0; }
+.merge-toolbar .merge-save { margin-left: auto; }
+.merge-warning { margin: 4px 10px; color: var(--vscode-editorWarning-foreground); }
+.merge-warning button { margin-left: 8px; }
+.merge-columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: 1; min-height: 0; }
+.merge-column { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--edge); }
+.merge-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; scrollbar-gutter: stable; }
+.merge-block { min-width: 100%; width: max-content; }
+.merge-column:nth-child(2) .merge-block { width: 100%; }
+.merge-block pre, .merge-block textarea { display: block; box-sizing: border-box; margin: 0; padding: 4px 8px; border: 0; border-radius: 0; font: 12px/20px var(--vscode-editor-font-family, monospace); tab-size: 4; color: var(--text); background: transparent; white-space: pre; }
+.merge-block textarea { width: 100%; resize: none; overflow: auto; outline-offset: -1px; }
+.merge-block textarea:focus { outline: 1px solid var(--vscode-focusBorder); }
+.merge-block.is-conflict { background: var(--vscode-diffEditor-insertedTextBackground, #468b4620); }
+.merge-block.is-active { box-shadow: inset 2px 0 var(--vscode-focusBorder); }
+.merge-block-title { display: flex; align-items: center; gap: 6px; height: 32px; box-sizing: border-box; padding: 2px 8px; border-block: 1px solid var(--edge); background: var(--side); font-size: 11px; }
+.merge-block-title button { margin-left: auto; white-space: nowrap; }
+.merge-block-title button[aria-pressed='true'] { background: var(--vscode-button-background); color: var(--vscode-button-foreground); outline: 1px solid var(--vscode-focusBorder); }

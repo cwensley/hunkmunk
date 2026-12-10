@@ -173,6 +173,7 @@ export type IntegrationState =
 export type IntegrationResult = { paused: boolean; conflicts: boolean };
 export type ConflictChoice = 'current' | 'incoming' | 'edited';
 export interface ConflictVersions {
+  working?: { text: string; token: string };
   submodule?: boolean;
   token: string;
   current: SnapshotPreview | null;

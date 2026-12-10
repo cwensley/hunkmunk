@@ -774,7 +774,7 @@ time {
 .rebase-controls > div { flex: 1 1 200px; overflow-wrap: anywhere; }
 .rebase-controls small { display: block; color: var(--subtle); }
 .rebase-controls button, .conflict-actions button { margin-left: 0; }
-.conflict-pane { overflow: auto; }
+.conflict-pane { overflow: hidden; }
 .conflict-help, .conflict-side p { margin: 8px 10px; }
 .conflict-sides {
   flex: 1; min-height: 100px; display: grid;

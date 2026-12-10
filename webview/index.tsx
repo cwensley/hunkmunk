@@ -842,6 +842,9 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
           {fileDivider}
           {local && file?.group === 'conflict' ? <ConflictPane key={file.path} root={root} path={file.path} state={integration?.value}
             openSubmodule={() => openSubmodule(file.path)}
+            save={async (text, token, workingToken) => {
+              await run('Saving conflict resolution…', 'saveConflictResolution', { root, path: file.path, text, token, workingToken });
+            }}
             revision={worktreeRevision} busy={busy} resolve={(choice, token) => {
               void run('Resolving conflict…', 'resolveConflict', { root, path: file.path, choice, token }).catch(() => {});
             }} open={() => { void rpc('openConflictFile', { root, path: file.path }).catch(error => setFailure(error.message)); }} /> : <Diff

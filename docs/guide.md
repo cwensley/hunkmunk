@@ -138,6 +138,8 @@ For merge-down PRs with submodule setup instructions, the plan also names each s
 
 **Merge … into …** merges into the checkout: fast-forward when possible, otherwise a merge commit. On conflicts, Local Changes shows both versions. Edit and stage a resolution, or choose a whole-file resolution below. Finish with **Complete merge**, or cancel with **Abort merge**.
 
+Text conflicts open in three aligned panes: **Current (left)**, an editable **Merged result**, and **Incoming (right)**. Scrolling a pane scrolls the others. Each conflict has **Use left** and **Use right** toggles; select both to keep left followed by right, or edit the result directly. Uncontested changes are already combined in all three panes. Use **Previous conflict** / **Next conflict** (or **Alt+Up** / **Alt+Down** while in a pane) to move between conflicts. Once every conflict is resolved, choose **Save and stage resolution**. Edits stay in the view until saved and survive switching files within the window. If the file changes on disk, copy any draft edits you need and choose **Reload file** before saving. Binary, symlink, oversized, and submodule conflicts retain their existing whole-file/editor controls.
+
 Merging synchronizes clean submodules to their recorded commits, including when other files have conflicts. Only changed gitlinks need an update, and intentionally modified or unresolved submodules are left alone. Completing or aborting the merge synchronizes the remaining clean checkouts too. A submodule conflict offers **Open submodule** to perform its branch merge and **Use submodule’s current commit** to stage that merge back in the parent; **Keep current** and **Accept incoming** also update the clean checkout to the chosen commit.
 
 ### Rebase

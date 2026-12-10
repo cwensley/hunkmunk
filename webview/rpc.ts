@@ -22,6 +22,7 @@ export type Methods = {
   conflictVersions: [Root & { path: string }, ConflictVersions];
   openConflictFile: [Root & { path: string }, void];
   resolveConflict: [Root & { path: string; choice: ConflictChoice; token: string }, void];
+  saveConflictResolution: [Root & { path: string; token: string; workingToken: string; text: string }, void];
   operationStatus: [Root, string];
   openOperationLog: [{}, void];
   layoutChanged: [{}, void];

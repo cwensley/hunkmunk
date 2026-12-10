@@ -1,9 +1,11 @@
-import { lstat, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstat, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { isAbsolute, join, relative } from 'node:path';
+import { createHash } from 'node:crypto';
 import { git, withRepositoryWrite } from './git';
 import { verifyTarget } from './branchTarget';
 import { blobPreview } from './commitInspector';
 import { modifiedMergeSubmodules, modifiedSubmodules, synchronizeMergedSubmodules } from './submodules';
+import { hasConflictMarkers } from './mergeText';
 import type { ConflictChoice, ConflictVersions, RebaseAction, IntegrationResult, IntegrationState } from './types';
 
 async function metadata(dir: string, name: string) {
@@ -149,7 +151,46 @@ export async function conflictVersions(root: string, path: string): Promise<Conf
     return file.mode === '160000' ? { notice: 'Submodule commit ' + file.oid } : blobPreview(root, file.oid);
   }
   const [current, incoming] = await Promise.all([preview('2'), preview('3')]);
-  return { token, current, incoming, ...([...stages.values()].some(entry => entry.mode === '160000') ? { submodule: true } : {}) };
+  const submodule = [...stages.values()].some(entry => entry.mode === '160000');
+  // Symlink and binary conflicts keep the whole-file resolution controls.
+  const editable = !submodule && (!current || 'text' in current) && (!incoming || 'text' in incoming) &&
+    [...stages.values()].every(entry => entry.mode === '100644' || entry.mode === '100755');
+  const working = editable ? await workingMergeFile(root, path) : undefined;
+  return { token, current, incoming, ...(submodule ? { submodule: true } : {}), ...(working ? { working } : {}) };
+}
+
+async function workingMergeFile(root: string, path: string) {
+  const file = join(root, path);
+  const stat = await lstat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+    return undefined;
+  });
+  if (!stat?.isFile() || stat.size > 512 * 1024) return undefined;
+  const inside = relative(await realpath(root), await realpath(file));
+  if (inside === '..' || inside.startsWith('../') || inside.startsWith('..\\') || isAbsolute(inside)) return undefined;
+  const bytes = await readFile(file);
+  if (bytes.length > 512 * 1024) return undefined;
+  const text = bytes.toString('utf8');
+  if (text.includes('\0') || !Buffer.from(text).equals(bytes)) return undefined;
+  return { text, token: createHash('sha256').update(bytes).digest('hex') };
+}
+
+export function saveConflictResolution(root: string, path: string, token: string, workingToken: string, text: string) {
+  return withRepositoryWrite(root, async () => {
+    const { stages, token: actual } = await conflictStages(root, path);
+    if (actual !== token) throw new Error('The conflict changed. Reload the file before saving.');
+    if ([...stages.values()].some(entry => entry.mode !== '100644' && entry.mode !== '100755')) {
+      throw new Error('Use whole-file resolution for this conflict.');
+    }
+    const working = await workingMergeFile(root, path);
+    if (!working || working.token !== workingToken) throw new Error('The file changed on disk. Reload it before saving your resolution.');
+    if (Buffer.byteLength(text) > 512 * 1024 || text.includes('\0') || hasConflictMarkers(text)) {
+      throw new Error('Resolve every conflict marker before saving (text files up to 512 KiB).');
+    }
+    await writeFile(join(root, path), text);
+    await git(root, ['add', '--', path]);
+    await synchronizeResolvedConfiguration(root, path);
+  });
 }
 
 async function synchronizeResolvedConfiguration(root: string, path: string) {
