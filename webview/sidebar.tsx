@@ -587,7 +587,7 @@ export function Sidebar({
             )}
             {showLocals && <details className="tree-section" open={nodeOpen('locals')}>
               <summary {...menus.bindings(selection.size > 1 ? selectionTitle : 'Local branches', localBranchMenu)} onClick={e => toggleNode(e, 'locals')}>
-                Local branches{selection.size > 0 && <small> · {selection.size} selected</small>}
+                Local branches{selection.size > 1 && <small> · {selection.size} selected</small>}
               </summary>
               <div className="tree-children">
                 {nodeOpen('locals') && <>
