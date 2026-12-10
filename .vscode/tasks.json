@@ -29,9 +29,42 @@
       "problemMatcher": []
     },
     {
+      "label": "Hunkmunk: Reset demo",
+      "type": "npm",
+      "script": "demo:reset",
+      "detail": "Recreate the generated .hunkmunk-demo repository, discarding its demo edits and history.",
+      "problemMatcher": []
+    },
+    {
       "label": "Hunkmunk: Build and prepare demo",
       "dependsOrder": "sequence",
       "dependsOn": ["Hunkmunk: Build", "Hunkmunk: Prepare demo"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Hunkmunk: Prepare merge walkthrough",
+      "type": "npm",
+      "script": "demo:merge-conflicts",
+      "problemMatcher": []
+    },
+    {
+      "label": "Hunkmunk: Reset merge walkthrough",
+      "type": "npm",
+      "script": "demo:merge-conflicts:reset",
+      "detail": "Recreate .hunkmunk-merge-demo at the first submodule conflict, discarding its experiment history.",
+      "problemMatcher": []
+    },
+    {
+      "label": "Hunkmunk: Reset all demos",
+      "dependsOrder": "sequence",
+      "dependsOn": ["Hunkmunk: Reset demo", "Hunkmunk: Reset merge walkthrough"],
+      "detail": "Reset both recognized generated demo repositories. Other repositories are unaffected.",
+      "problemMatcher": []
+    },
+    {
+      "label": "Hunkmunk: Build and prepare merge walkthrough",
+      "dependsOrder": "sequence",
+      "dependsOn": ["Hunkmunk: Build", "Hunkmunk: Prepare merge walkthrough"],
       "problemMatcher": []
     }
   ]

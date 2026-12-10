@@ -2,6 +2,7 @@ node_modules/
 dist/
 /*.vsix
 .hunkmunk-demo/
+.hunkmunk-merge-demo/
 .bettergit-demo/
 .hunkmunk-demo-build-*/
 .npm-cache/

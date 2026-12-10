@@ -1,11 +1,15 @@
 import { execFileSync } from 'node:child_process';
 import { lstat, mkdir, mkdtemp, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const project = fileURLToPath(new URL('../', import.meta.url));
-const destination = join(project, '.hunkmunk-demo');
+const args = process.argv.slice(2);
+const reset = args.includes('--reset');
+const directoryIndex = args.indexOf('--directory');
+if (directoryIndex >= 0 && !args[directoryIndex + 1]) throw new Error('Choose a directory after --directory.');
+const destination = resolve(directoryIndex >= 0 ? args[directoryIndex + 1] : join(project, '.hunkmunk-demo'));
 const marker = 'hunkmunk-sample-v1';
 const remoteMarker = 'hunkmunk-sample-remotes-v2';
 const remotePath = '.git/hunkmunk-origin.git';
@@ -74,12 +78,15 @@ async function existingSample() {
 
 async function generate() {
   if (await existingSample()) {
-    await prepareRemote(destination);
-    console.log('Opening existing sample repository:', destination);
-    return;
+    if (reset) await rm(destination, { recursive: true, force: true });
+    else {
+      await prepareRemote(destination);
+      console.log('Opening existing sample repository:', destination);
+      return;
+    }
   }
 
-  const directory = await mkdtemp(join(project, '.hunkmunk-demo-build-'));
+  const directory = await mkdtemp(join(dirname(destination), '.hunkmunk-demo-build-'));
   const git = (...args) => runGit(directory, ...args);
   try {
     git('init', '--quiet', '--initial-branch=main', '--template=');

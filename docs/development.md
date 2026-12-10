@@ -36,9 +36,33 @@ The sample tracks a local bare repository named `origin`. You can complete this 
 3. Expand **Local branches → feature**, right-click **checklist** and choose **Check out feature/checklist**. The toolbar shows the current branch and its upstream. Choose **Pull** to fast-forward to **Add map symbols to the field checklist**. Inspect the new `map key.md` file in that commit.
 4. Expand **Remotes → origin → survey**, right-click **river** and choose **Create survey/river tracking origin/survey/river**. A local `survey/river` branch now tracks the remote branch. To return, right-click **main** under **Local branches** and check it out.
 
+### Merge-conflict walkthrough
+
+Run `npm run demo:merge-conflicts`, then select **Hunkmunk: Try merge-conflict walkthrough** in Run and Debug and press **F5**. This opens the latest development build against `.hunkmunk-merge-demo`, separate from the normal sample. Run **Hunkmunk: Open Repository** in that window.
+
+The repository starts on `feature/merge-demo`, with PR setup paused inside `modules/widget`. The saved PR plan is an offline fixture; all remotes are local bare repositories inside this sample's `.git` directory.
+
+1. In the parent’s **PR setup paused** banner, choose **Open submodule**.
+2. Resolve `widget.txt` by choosing either side, or editing it and staging the result. Click **Complete merge** in the submodule.
+3. Return to the parent tab and choose **Continue PR setup**, then **Switch and Merge**. Review the message and optional description in the bottom commit form, then click **Commit submodules and continue**. Hunkmunk commits that reference and starts merging `origin/main`.
+4. Inspect the other submodules while the parent’s `integration.txt` conflict is open. `modules/clean-update` updates without a conflict, `modules/restore-checkout` restores a missing checkout and updates it, `modules/new-module` is added, and `modules/removed-module` is removed. These appear as real **Staged** modified/added/deleted changes, along with `.gitmodules`. The updated and added submodules should have no extra unstaged modified or missing entries.
+5. Resolve `integration.txt` and choose **Complete merge**. The staged merge changes disappear. Git retains the removed submodule’s files as an untracked directory; inspect them, then use **Discard** on that directory if you want to move it to Trash. Its saved Git metadata is retained.
+   The widget and parent merge commits each include a **Conflicts resolved** list in their commit descriptions. The parent list contains `integration.txt`; the clean submodule changes are excluded.
+6. Optionally push `feature/merge-demo` and accept **Yes — push submodules first**. These pushes update only the sample’s local remotes.
+
+Re-running the setup preserves your experiment. To explicitly replace the generated walkthrough and start at the first conflict again, run:
+
+```sh
+npm run demo:merge-conflicts -- --reset
+```
+
+Or, in the Hunkmunk project window, choose **Terminal → Run Task… → Hunkmunk: Reset merge walkthrough**. Refresh Hunkmunk in the demo window afterward.
+
+The reset checks the sample marker and refuses to replace an unrelated directory. The regular `.hunkmunk-demo` sample is unaffected.
+
 ### Sample lifecycle and your own repository
 
-The sample lives in the ignored `.hunkmunk-demo/` folder. Its bare remote lives inside its own Git directory. Later launches keep your edits there. If an older sample still has the original branches and no configured remotes, the setup adds the remote and tracking information while preserving staged and unstaged edits. To regenerate the original sample, move the folder aside and run `npm run demo`.
+The sample lives in the ignored `.hunkmunk-demo/` folder. Its bare remote lives inside its own Git directory. Later launches keep your edits there. If an older sample still has the original branches and no configured remotes, the setup adds the remote and tracking information while preserving staged and unstaged edits. To regenerate the original sample, run **Hunkmunk: Reset demo** from **Terminal → Run Task…**, or `npm run demo:reset`. **Hunkmunk: Reset all demos** resets both samples. Reset tasks replace recognized generated repositories and discard their demo edits and experiment history.
 
 To try your own repository, use **File → Open Folder…** in the Extension Development Host, open your repository, and run **Hunkmunk: Open Repository**. Stage and commit actions apply to the selected repository. Fetch, pull, and push use its configured remotes.
 
@@ -50,6 +74,9 @@ To try your own repository, use **File → Open Folder…** in the Extension Dev
 | `npm run watch` | Rebuild bundles as source files change. Reload the Development Host window to activate rebuilt code. |
 | `npm test` | Run the test suite, including Git operations in temporary repositories. |
 | `npm run demo` | Prepare or reuse the disposable sample repository. |
+| `npm run demo:reset` | Recreate the regular sample from its initial exercise. |
+| `npm run demo:merge-conflicts` | Prepare or reuse the offline submodule-to-parent merge walkthrough. Add `-- --reset` to restart it. |
+| `npm run demo:merge-conflicts:reset` | Recreate the merge walkthrough at the first submodule conflict. |
 
 The **Hunkmunk: Build** and **Hunkmunk: Watch** tasks are also available from **Tasks: Run Task**. A second launch configuration, **Hunkmunk: Try current workspace**, opens the extension project itself.
 

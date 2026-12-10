@@ -88,6 +88,9 @@
     "watch": "node scripts/build.mjs --watch",
     "typecheck": "tsc --noEmit",
     "demo": "node scripts/demo.mjs",
+    "demo:reset": "node scripts/demo.mjs --reset",
+    "demo:merge-conflicts": "node --import tsx scripts/demo-merge.mjs",
+    "demo:merge-conflicts:reset": "node --import tsx scripts/demo-merge.mjs --reset",
     "test": "node --import tsx --test tests/*.test.ts",
     "vscode:prepublish": "npm run build"
   },
