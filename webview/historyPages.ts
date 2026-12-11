@@ -2,6 +2,18 @@ import type { Commit, HistoryPage } from '../src/types';
 
 export type HistoryDirection = 'older' | 'newer';
 
+export function graphKeyIndex(count: number, current: number, key: string, height: number) {
+  if (!count) return;
+  const page = Math.max(1, Math.floor(height / 30) - 1);
+  const next = { ArrowDown: current + 1, ArrowUp: current - 1, Home: 0, End: count - 1, PageDown: current + page, PageUp: current - page }[key];
+  return next === undefined ? undefined : Math.max(0, Math.min(count - 1, next));
+}
+
+export function graphScrollForRow(index: number, top: number, height: number) {
+  const rowTop = index * 30;
+  return Math.max(0, rowTop < top ? rowTop : rowTop + 30 > top + height ? rowTop + 30 - height : top);
+}
+
 export function historyPageRequest(page: HistoryPage, direction: HistoryDirection, size: number, capacity: number) {
   const amount = Math.min(size, capacity - page.commits.length);
   if (amount <= 0 || !page.commits.length) return;

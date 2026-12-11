@@ -52,12 +52,12 @@ export async function branchNameError(root: string, branch: string): Promise<str
 
 // Walk only commit IDs until the target is reached. The graph can then load
 // a bounded window in its normal all-branches order, even for a very old tip.
-async function historyOffset(root: string, target: string, limit: number, orderFlag: string, stashTips: string): Promise<number> {
-  const scan = spawn('git', ['rev-list', '--all', '--stdin', orderFlag, '--'], {
+async function historyOffset(root: string, target: string, limit: number, orderFlag: string, revisions: string, all: boolean): Promise<number> {
+  const scan = spawn('git', ['rev-list', ...(all ? ['--all'] : []), '--stdin', orderFlag, '--'], {
     cwd: root, env: gitEnvironment(root), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, timeout: 30_000
   });
   scan.stdin.on('error', () => {}); // The scan may stop as soon as it finds the target.
-  scan.stdin.end(stashTips);
+  scan.stdin.end(revisions);
   let errorText = '';
   scan.stderr.setEncoding('utf8').on('data', text => { errorText += text; });
   const finished = new Promise<Error | null>(resolve => {
@@ -71,7 +71,7 @@ async function historyOffset(root: string, target: string, limit: number, orderF
       if (hash === target) return Math.max(0, index - Math.min(20, limit - 1));
       index++;
     }
-    throw await finished ?? new Error('This commit is no longer in history. Refresh and try again.');
+    throw await finished ?? new Error(all ? 'This commit is no longer in history. Refresh and try again.' : 'This commit is outside the selected history scope.');
   } finally {
     lines.close();
     scan.kill();
@@ -99,16 +99,52 @@ export async function lastCommitMessage(root: string): Promise<{ head: string; m
   return { head: text.slice(0, separator), message: text.slice(separator + 1) };
 }
 
-export async function history(root: string, limit: number, target?: string, skip = 0, order: HistoryOrder = 'date'): Promise<HistoryPage> {
+export async function historyScopeTips(root: string, refs: string[]) {
+  if (refs.length > 1000 || refs.some(ref => typeof ref !== 'string')) throw new Error('Select up to 1,000 branches for the history scope.');
+  if (!refs.length) return [];
+  const rows = await git(root, ['for-each-ref', '--format=%(refname)%00%(objectname)%00%(objecttype)', 'refs/heads/', 'refs/remotes/']);
+  const tips = new Map(rows.split('\n').filter(Boolean).flatMap(row => {
+    const [name, oid, type] = row.split('\0');
+    return type === 'commit' ? [[name, oid] as const] : [];
+  }));
+  if (refs.includes('HEAD')) {
+    const head = (await git(root, ['rev-parse', '--verify', '--quiet', 'HEAD']).catch(() => '')).trim();
+    if (head) tips.set('HEAD', head);
+  }
+  return [...new Set(refs.map(ref => {
+    const tip = tips.get(ref);
+    if (!tip) throw new Error('A branch in this history scope is unavailable. Choose All history or select the branches again.');
+    return tip;
+  }))];
+}
+
+export async function historyContains(root: string, target: string, scope: string[]) {
+  if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(target)) throw new Error('Invalid commit hash.');
+  const tips = await historyScopeTips(root, scope);
+  if (tips.includes(target)) return true;
+  if (!tips.length) return false;
+  // One ancestry walk avoids launching a Git process for every selected branch.
+  const count = await git(root, ['rev-list', '--ancestry-path', '--count', '--stdin', '--'], undefined, undefined,
+    tips.join('\n') + '\n^' + target + '\n');
+  return Number(count.trim()) > 0;
+}
+
+export async function history(root: string, limit: number, target?: string, skip = 0, order: HistoryOrder = 'date', scope?: string[]): Promise<HistoryPage> {
   if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('Invalid history limit.');
   if (!Number.isSafeInteger(skip) || skip < 0) throw new Error('Invalid history offset.');
   const orderFlag = order === 'topological' ? '--topo-order' : '--date-order';
   const stashes = await stashHistory(root);
-  const offset = target ? await historyOffset(root, target, limit, orderFlag, stashes.revisions) : skip;
+  const tips = scope === undefined ? undefined : await historyScopeTips(root, scope);
+  if (tips && !tips.length) {
+    if (target) throw new Error('This commit is outside the selected history scope.');
+    return { offset: 0, commits: [], hasMore: false };
+  }
+  const revisions = tips ? tips.join('\n') + '\n' : stashes.revisions;
+  const offset = target ? await historyOffset(root, target, limit, orderFlag, revisions, !tips) : skip;
   // Branch and tag labels come from the same ref snapshot as the sidebar.
-  const commits = await logRows(root, ['--skip=' + offset, '--all', '--stdin', orderFlag, '--decorate=short',
+  const commits = await logRows(root, ['--skip=' + offset, ...(tips ? [] : ['--all']), '--stdin', orderFlag, '--decorate=short',
     '--decorate-refs-exclude=HEAD', '--decorate-refs-exclude=refs/stash', '--decorate-refs-exclude=refs/heads/*',
-    '--decorate-refs-exclude=refs/remotes/*', '--decorate-refs-exclude=refs/tags/*'], limit + 1, true, stashes.revisions);
+    '--decorate-refs-exclude=refs/remotes/*', '--decorate-refs-exclude=refs/tags/*'], limit + 1, true, revisions);
   const hasMore = commits.length > limit;
   if (hasMore) commits.pop();
   for (const commit of commits) {

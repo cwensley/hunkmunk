@@ -1,5 +1,5 @@
 import { StatusMessage } from './statusMessages';
-import React, { startTransition, useMemo, useState } from 'react';
+import React, { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { branchOrders, type BatchBranchAction, type BranchOrder, type Operation, type RepositoryInfo, type SelectedBranch, type LayoutChange, type RepositoryLayout, type StashAction, type StashEntry, type Submodule } from '../src/types';
 import { branchDestination, pushLabel, pullLabel } from './branchMenuLabels';
 import { localBranchActions, remotePullRequestAction, type ActionPermission } from './branchActions';
@@ -11,6 +11,8 @@ import { PathTree } from './pathTree';
 import type { Menus, MenuItem } from './menu';
 import { submoduleActions, type OpenSubmodule } from './submoduleActions';
 import type { RemoteBranchActions, RemoteWebsite } from '../src/types';
+import { revisionSelection } from './revisionSelection';
+import { useTreeNavigation, visibleTreeRows } from './treeNavigation';
 
 export type Actions = {
   info?: RepositoryInfo;
@@ -168,6 +170,7 @@ export function Sidebar({
   stashes, newStash, editStash, inspectStash, selectedStash,
   createBranch,
   integrationItems,
+  comparisonItems,
   createWorktree,
   openWorktree,
   deleteWorktree,
@@ -203,6 +206,7 @@ export function Sidebar({
   root: string;
   createBranch: (tip: string) => void;
   integrationItems: (target: string, ref?: string) => MenuItem[];
+  comparisonItems: (target: string, ref?: string) => MenuItem[];
   createWorktree: () => void;
   openWorktree: (path: string) => void;
   deleteWorktree: (path: string) => void;
@@ -230,9 +234,24 @@ export function Sidebar({
   const { query, limit } = search;
   function changeFilter(text: string) {
     const next = text.trim().toLowerCase();
-    if (selectedRevisions.size) chooseRevisions([]);
     startTransition(() => setSearch(previous => previous.query === next ? previous
       : { query: next, limit: filterPageSize, collapsed: new Set() }));
+  }
+  const selectionAnchor = useRef<string | undefined>(undefined);
+  useEffect(() => { if (!selectedRevisions.size) selectionAnchor.current = undefined; }, [selectedRevisions.size]);
+  const navigation = useTreeNavigation((event, row, allowRange) => selectRevision(event, row, allowRange), () => {
+    if (navigation.root.current) chooseRevisions(visibleTreeRows(navigation.root.current).flatMap(row => row.dataset.revisionKey ? [row.dataset.revisionKey] : []));
+  }, () => chooseRevisions([]));
+  function selectRevision(event: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>, row: HTMLElement, allowRange = true) {
+    const target = row.dataset.revisionKey;
+    if (!target || !navigation.root.current) return;
+    row.focus({ preventScroll: true });
+    const visible = visibleTreeRows(navigation.root.current).flatMap(row => row.dataset.revisionKey ? [row.dataset.revisionKey] : []);
+    selectionAnchor.current ??= (event.target as HTMLElement).closest<HTMLElement>('[data-revision-key]')?.dataset.revisionKey;
+    const next = revisionSelection([...selectedRevisions], visible, selectionAnchor.current, target, allowRange && event.shiftKey, allowRange && (event.ctrlKey || event.metaKey));
+    selectionAnchor.current = next.anchor;
+    if (event.shiftKey || event.ctrlKey || event.metaKey) event.preventDefault();
+    chooseRevisions(next.keys);
   }
   function nodeOpen(key: string) {
     if (query) return !search.collapsed.has(key);
@@ -296,7 +315,6 @@ export function Sidebar({
     ];
   }
   function localBranchMenu(): MenuItem[][] {
-    if (selection.size > 1) return selectionMenu();
     const merged = (info?.localBranches ?? []).filter(name =>
       canSelectMergedBranch(branchStates.get('refs/heads/' + name)) &&
       (!query || query === 'local branches' || name.toLowerCase().includes(query)));
@@ -306,7 +324,7 @@ export function Sidebar({
         if (!nodeOpen('locals')) flipNode('locals');
       } },
     ];
-    if (selection.size) selectionItems.push(
+    if (selection.size === 1) selectionItems.push(
       { label: 'Copy selected branch names', run: () => copy([...selection].join('\n')) },
       { label: 'Clear selection', run: () => chooseRevisions([]) },
     );
@@ -317,6 +335,7 @@ export function Sidebar({
     return [
       [{ label: 'New branch…', disabled: busy || !info?.head, run: () => { if (info?.head) createBranch(info.head); } }],
       selectionItems,
+      ...(selection.size > 1 ? selectionMenu() : []),
       sorting,
     ];
   }
@@ -372,7 +391,7 @@ export function Sidebar({
     const pinned = !remote && pins.has(branch);
     const key = (remote ? 'refs/remotes/' : 'refs/heads/') + ref;
     const hash = info!.branchTips[key];
-    const matchesCommit = selectedRevisions.size <= 1 && hash === activeCommit;
+    const matchesCommit = hash === activeCommit;
     const marked = selectedRevisions.has(key);
     const reveal = () => chooseRevision(key, false);
     const tracking = remote ? trackingBranches.get('refs/remotes/' + ref) ?? [] : [];
@@ -391,9 +410,10 @@ export function Sidebar({
     };
     function menuItems(): MenuItem[][] {
       if (!remote && marked && selection.size > 1) return selectionMenu();
-      if (!marked && selection.size) chooseRevisions([]);
+      if (!marked && selection.size) { selectionAnchor.current = key; chooseRevisions([key]); }
 
       const inspect = [
+        ...comparisonItems(hash, key),
         { label: 'Show commit in graph', run: reveal },
         { label: 'Copy branch name', run: () => copy(ref) },
       ];
@@ -463,13 +483,14 @@ export function Sidebar({
     return (
       <button
         key={ref}
-        className={'branch-row' + (current ? ' current' : '') + (matchesCommit ? ' selected' : '') + (marked ? ' marked-branch' : '')}
-        aria-pressed={marked || matchesCommit}
+        {...navigation.row(key, label)} data-revision-key={key}
+        className={'branch-row' + (current ? ' current' : '') + (matchesCommit && !marked ? ' related-branch' : '') + (marked ? ' selected marked-branch' : '')}
+        aria-selected={marked} aria-current={current ? 'true' : undefined}
         title={[ref, state?.description, state?.missing, worktree && (worktree.prunable
           ? 'Worktree folder is unavailable' : 'Double-click to open in a new VS Code window')].filter(Boolean).join('\n')}
         {...menus.bindings(!remote && marked && selection.size > 1 ? selectionTitle : ref, menuItems)}
         onClick={event => {
-          if (event.detail < 2) chooseRevision(key, event.metaKey || event.ctrlKey);
+          if (event.detail < 2) selectRevision(event, event.currentTarget);
         }}
         onDoubleClick={event => {
           if (event.ctrlKey || event.metaKey) return;
@@ -498,7 +519,7 @@ export function Sidebar({
       const key = parentKey + '/' + node.label;
       return (
         <details key={key} open={nodeOpen(key)}>
-          <summary onClick={e => toggleNode(e, key)}>{node.label}{folderCounts.has(key) && <small> · {folderCounts.get(key)} selected</small>}</summary>
+          <summary {...navigation.row(key, node.label, nodeOpen(key))} onClick={e => toggleNode(e, key)}>{node.label}{(folderCounts.get(key) ?? 0) > 1 && <small> · {folderCounts.get(key)} selected</small>}</summary>
           {nodeOpen(key) && <div className="tree-children">{renderBranches(node.children, key, remote)}</div>}
         </details>
       );
@@ -509,22 +530,40 @@ export function Sidebar({
     return nodes.map(node => {
       const key = parentKey + '/' + node.label;
       if (node.children) return <details key={key} open={nodeOpen(key)}>
-        <summary onClick={event => toggleNode(event, key)}>{node.label}</summary>
+        <summary {...navigation.row(key, node.label, nodeOpen(key))} onClick={event => toggleNode(event, key)}>{node.label}</summary>
         {nodeOpen(key) && <div className="tree-children">{renderTags(node.children, key)}</div>}
       </details>;
       const ref = 'refs/tags/' + node.name;
       const hash = info!.tags[node.name];
-      const selected = selectedRevisions.has(ref) || (selectedRevisions.size <= 1 && hash === activeCommit);
-      return <button key={ref} className={'branch-row' + (selected ? ' selected' : '')} aria-pressed={selected}
-        title={ref + '\n' + hash} onClick={event => chooseRevision(ref, event.metaKey || event.ctrlKey)}
+      const selected = selectedRevisions.has(ref);
+      return <button key={ref} {...navigation.row(ref, node.label)} data-revision-key={ref}
+        className={'branch-row' + (selected ? ' selected' : hash === activeCommit ? ' related-branch' : '')} aria-selected={selected}
+        title={ref + '\n' + hash} onClick={event => selectRevision(event, event.currentTarget)}
         {...menus.bindings(ref, [
           [{ label: 'Show commit in graph', run: () => chooseRevision(ref, false) }],
+          comparisonItems(hash, ref),
           [{ label: 'Copy tag name', run: () => copy(node.name) }, { label: 'Copy commit hash', run: () => copy(hash) }],
         ])}>
         <span aria-hidden="true">◇</span><span>{node.label}</span>
       </button>;
     });
   }
+
+  const visibleRefs = new Set<string>();
+  function collect(nodes: BranchNode[], parentKey: string, prefix: string) {
+    for (const node of nodes) {
+      if (!node.children) visibleRefs.add(prefix + node.name);
+      else if (nodeOpen(parentKey + '/' + node.label)) collect(node.children, parentKey + '/' + node.label, prefix);
+    }
+  }
+  if (nodeOpen('locals')) { collect(tree.leading, 'locals', 'refs/heads/'); collect(tree.locals, 'locals', 'refs/heads/'); }
+  if (nodeOpen('remotes')) for (const remote of tree.remotes) {
+    const key = 'remotes/' + encodeURIComponent(remote.name);
+    if (nodeOpen(key)) collect(remote.children, key, 'refs/remotes/' + remote.name + '/');
+  }
+  if (nodeOpen('tags')) collect(tree.tags, 'tags', 'refs/tags/');
+  const selectedRefs = [...selectedRevisions].filter(ref => ref.startsWith('refs/'));
+  const hiddenSelections = selectedRefs.filter(ref => !visibleRefs.has(ref)).length;
 
   return (
     <aside className={expanded ? 'expanded' : ''}>
@@ -548,16 +587,22 @@ export function Sidebar({
               e.currentTarget.value = '';
               changeFilter('');
             }
+            if (e.key === 'ArrowDown') { e.preventDefault(); navigation.focusFirst(); }
           }} />
+        {(selectedRefs.length > 1 || hiddenSelections > 0) && <div className="tree-selection-summary" role="status">
+          <span>{selectedRefs.length} selected{hiddenSelections > 0 ? ` · ${hiddenSelections} hidden` : ''}</span>
+          <button onClick={() => chooseRevisions([])}>Clear</button>
+        </div>}
+        <div role="tree" aria-label="Repository history" aria-multiselectable="true" ref={navigation.root} {...navigation.handlers}>
         {showWorktreeSection && <details className="tree-section" open={showWorktrees}>
-          <summary {...menus.bindings('Worktrees', [[{ label: 'Create Worktree…', run: createWorktree, disabled: busy }]])}
+          <summary {...navigation.row('worktrees:collapsed', 'Worktrees', showWorktrees)} {...menus.bindings('Worktrees', [[{ label: 'Create Worktree…', run: createWorktree, disabled: busy }]])}
             onClick={e => toggleNode(e, 'worktrees:collapsed')}>Worktrees</summary>
           {showWorktrees && <div className="tree-children">
             {worktrees?.error ? <StatusMessage message={worktrees.error} /> : !worktrees?.value || !visibleWorktrees
               ? <p className="empty">Loading worktrees…</p>
               : visibleWorktrees.map(entry => {
                 const open = () => { if (!entry.prunable) openWorktree(entry.path); };
-                return <button key={entry.path} className={'worktree-row' + (entry.current ? ' current' : '')}
+                return <button key={entry.path} {...navigation.row('worktree:' + entry.path, entry.name)} className={'worktree-row' + (entry.current ? ' current' : '')}
                   title={entry.path + '\n' + entry.revision + (entry.prunable ? '\nWorktree folder is unavailable' : '\nDouble-click to open in a new VS Code window')}
                   {...menus.bindings(entry.name, [
                     [{ label: 'Open in New Window', disabled: entry.prunable, run: open }],
@@ -579,14 +624,14 @@ export function Sidebar({
         ) : (
           <>
             {showHead && (
-              <button className={'branch-row' + (head === activeCommit ? ' selected' : '')}
-                aria-pressed={head === activeCommit} title={'Show HEAD at ' + head}
-                onClick={event => chooseRevision(head, event.metaKey || event.ctrlKey)}>
+              <button {...navigation.row(head, 'HEAD')} data-revision-key={head} className={'branch-row' + (selectedRevisions.has(head) ? ' selected' : '')}
+                aria-selected={selectedRevisions.has(head)} title={'Show HEAD at ' + head}
+                onClick={event => selectRevision(event, event.currentTarget)}>
                 <span aria-hidden="true">●</span><span>HEAD</span><small>{head.slice(0, 8)}</small>
               </button>
             )}
             {showLocals && <details className="tree-section" open={nodeOpen('locals')}>
-              <summary {...menus.bindings(selection.size > 1 ? selectionTitle : 'Local branches', localBranchMenu)} onClick={e => toggleNode(e, 'locals')}>
+              <summary {...navigation.row('locals', 'Local branches', nodeOpen('locals'))} {...menus.bindings(selection.size > 1 ? selectionTitle : 'Local branches', localBranchMenu)} onClick={e => toggleNode(e, 'locals')}>
                 Local branches{selection.size > 1 && <small> · {selection.size} selected</small>}
               </summary>
               <div className="tree-children">
@@ -599,6 +644,7 @@ export function Sidebar({
             </details>}
             {showRemotes && <details className="tree-section" open={nodeOpen('remotes')}>
               <summary
+                {...navigation.row('remotes', 'Remotes', nodeOpen('remotes'))}
                 {...menus.bindings('Remotes', [[fetchAllAction(execute, busy || !info.remotes.length)]])}
                 onClick={e => toggleNode(e, 'remotes')}
               >Remotes</summary>
@@ -627,7 +673,7 @@ export function Sidebar({
                     }, info.upstream ? currentActions.push : currentActions.publish(remote), busy));
                   return (
                     <details key={remote} open={nodeOpen(key)}>
-                      <summary {...menus.bindings(remote, [openWebsite, items, [{ label: 'Copy remote name', run: () => copy(remote) }]])}
+                      <summary {...navigation.row(key, remote, nodeOpen(key))} {...menus.bindings(remote, [openWebsite, items, [{ label: 'Copy remote name', run: () => copy(remote) }]])}
                         onClick={e => toggleNode(e, key)}>
                         <span className="remote-heading">
                           <span className="remote-name" title={remote}>{remote}</span>
@@ -644,14 +690,14 @@ export function Sidebar({
               </div>
             </details>}
             {showTags && <details className="tree-section" open={nodeOpen('tags')}>
-              <summary onClick={event => toggleNode(event, 'tags')}>Tags<small> · {Object.keys(info.tags).length}</small></summary>
+              <summary {...navigation.row('tags', 'Tags', nodeOpen('tags'))} onClick={event => toggleNode(event, 'tags')}>Tags<small> · {Object.keys(info.tags).length}</small></summary>
               {nodeOpen('tags') && <div className="tree-children">
                 {renderTags(tree.tags)}
                 {!Object.keys(info.tags).length && <p className="empty">No tags</p>}
               </div>}
             </details>}
             {showStashes && <div className="stash-section"><details className="tree-section" open={nodeOpen('stashes')}>
-              <summary onClick={e => toggleNode(e, 'stashes')}
+              <summary {...navigation.row('stashes', 'Stashes', nodeOpen('stashes'))} onClick={e => toggleNode(e, 'stashes')}
                 {...menus.bindings('Stashes', [[newStash]])}>
                 Stashes{stashes?.value && <small> · {stashes.value.length}</small>}
               </summary>
@@ -662,7 +708,7 @@ export function Sidebar({
                     const ref = `stash@{${entry.index}}`;
                     const inspect = () => inspectStash(entry);
                     const selected = selectedStash?.index === entry.index && selectedStash.oid === entry.oid;
-                    return <button key={ref} className={'stash-row' + (selected ? ' selected' : '')} aria-pressed={selected}
+                    return <button key={ref} {...navigation.row(ref, stashTreeLabel(entry.message))} className={'stash-row' + (selected ? ' selected' : '')} aria-selected={selected}
                       title={ref + ' · ' + entry.message} onClick={inspect}
                       {...menus.bindings(ref, [
                         [{ label: 'Apply stash', run: () => editStash('apply', entry), disabled: busy },
@@ -674,20 +720,20 @@ export function Sidebar({
                   })}
               </div>}
             </details>
-              <button className="new-stash" aria-label="New stash" title={newStash.label}
+              <button tabIndex={-1} className="new-stash" aria-label="New stash" title={newStash.label}
                 disabled={newStash.disabled} onClick={newStash.run}>+</button>
             </div>}
             {modules?.error && <StatusMessage message={modules.error} />}
             {!!visibleModules?.length && <details className="tree-section" open={nodeOpen('submodules')}>
-              <summary onClick={e => toggleNode(e, 'submodules')}>Submodules</summary>
+              <summary {...navigation.row('submodules', 'Submodules', nodeOpen('submodules'))} onClick={e => toggleNode(e, 'submodules')}>Submodules</summary>
               {nodeOpen('submodules') && <div className="tree-children">
                 <PathTree entries={visibleModules} renderFolder={(name, path, contents) => {
                   const key = 'submodules/' + path;
                   return <details key={key} open={nodeOpen(key)}>
-                    <summary title={path} onClick={e => toggleNode(e, key)}>{name}</summary>
+                    <summary {...navigation.row(key, name, nodeOpen(key))} title={path} onClick={e => toggleNode(e, key)}>{name}</summary>
                     {nodeOpen(key) && <div className="tree-children">{contents()}</div>}
                   </details>;
-                }}>{(module, name) => <button key={module.path}
+                }}>{(module, name) => <button key={module.path} {...navigation.row('submodule:' + module.path, name)}
                   disabled={!module.initialized}
                   {...menus.bindings(module.path, [submoduleActions(module, openSubmodule)])}
                   title={module.initialized ? 'Double-click to open ' + module.path : module.path + ' (uninitialized)'}
@@ -699,6 +745,7 @@ export function Sidebar({
             </details>}
           </>
         )}
+        </div>
         {results?.more && <button className="more-matches"
           onClick={() => setSearch({ ...search, limit: limit + filterPageSize })}>Show more matches</button>}
       </div>

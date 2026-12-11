@@ -7,6 +7,13 @@
 - Select a commit, then a file in **Changes** to inspect its diff. Scroll down to load older commits. Selecting an old branch reveals its tip; scroll up to load newer history without losing your place. **Back to latest** jumps straight to newest history.
 - **Find commit…** searches across branches by full/partial SHA, author name/email, or subject/body text. Select a result to reveal it; **Search for more matches…** continues beyond the first 50 results.
 - Select a branch, tag, or commit, then **⌘-click** (macOS) or **Ctrl-click** (Windows/Linux) another to compare snapshots. The first selection is the base; the second is the target. Select one revision to return to its own changes.
+- Branch, tag, and graph context menus offer **Compare with current branch** and **Compare with…**; local branches with tracking also offer **Compare with upstream**. The chosen base appears on the left of **base → target**. Use **Swap sides** to reverse the diff or **Clear comparison** to inspect the target alone.
+
+The graph’s **History scope** control selects **All history**, **Current branch**, or **Selected branches**. Select local or remote branches in the tree before choosing **Selected branches**; this captures that set, and **Use selected branches** updates it later. Branch scopes include their reachable ancestors and exclude unrelated refs and stashes. Scrolling, finding older tips, and both commit orders respect the scope. Explicitly locating a commit outside it switches to **All history** and displays a short explanation. A deleted scoped ref offers **Show all history** rather than silently changing the scope.
+
+The tree supports **↑/↓**, **Home/End**, and **←/→** to collapse/expand folders and move to parents or children. Type a name to find a visible row. **Enter/Space** selects a revision or activates a worktree/submodule; **Ctrl/⌘+Space** toggles a revision. **Shift-click** and **Shift+↑/↓** extend a range through visible revisions; **Ctrl/⌘+Shift** adds a range to the existing selection. **Ctrl/⌘+A** selects visible revisions, and **Esc** clears selection. Filtering and collapsing folders preserve selections; the selection indicator reports hidden items. Branches sharing the inspected commit have a subtle marker, separate from explicit selection.
+
+In the graph, **↑/↓**, **Home/End**, and **Page Up/Down** move through loaded commits, scrolling and restoring keyboard focus as rows enter the visible window. Arrow navigation at a loaded-page boundary loads the adjacent page when available. **Shift** extends a commit range; **Ctrl/⌘+Arrow** moves focus without changing selection.
 
 | Tab | Contents |
 | --- | --- |

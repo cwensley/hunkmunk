@@ -36,6 +36,8 @@ The sample tracks a local bare repository named `origin`. You can complete this 
 3. Expand **Local branches → feature**, right-click **checklist** and choose **Check out feature/checklist**. The toolbar shows the current branch and its upstream. Choose **Pull** to fast-forward to **Add map symbols to the field checklist**. Inspect the new `map key.md` file in that commit.
 4. Expand **Remotes → origin → survey**, right-click **river** and choose **Create survey/river tracking origin/survey/river**. A local `survey/river` branch now tracks the remote branch. To return, right-click **main** under **Local branches** and check it out.
 
+To exercise history navigation, focus the branch tree and use arrow keys, Home/End, and type-to-find. Shift-select a range of branches, collapse its folder or filter to one result, and check the hidden-selection count. Clear the filter with Esc; the selection remains. Use a branch’s **Compare with current branch** or **Compare with upstream**, then try **Swap sides** and **Clear comparison**. Select branches and choose **Selected branches** in the graph scope control; browsing another tree item keeps that captured scope unless revealing its commit requires switching to All history. Use Shift+Arrow and Page Up/Down in the graph to check selection and focus across rendered-row boundaries.
+
 ### Merge-conflict walkthrough
 
 Run `npm run demo:merge-conflicts`, then select **Hunkmunk: Try merge-conflict walkthrough** in Run and Debug and press **F5**. This opens the latest development build against `.hunkmunk-merge-demo`, separate from the normal sample. Run **Hunkmunk: Open Repository** in that window.

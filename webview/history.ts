@@ -6,12 +6,14 @@ import { historyPageRequest, mergeHistoryPage, type HistoryDirection } from './h
 const pageSize = 150;
 export const historyLimit = 10_000;
 
-export function useHistory(root: string, target: string | undefined, order: HistoryOrder, revision: number) {
+export function useHistory(root: string, target: string | undefined, order: HistoryOrder, revision: number, scope?: string[]) {
+  const scopeKey = JSON.stringify(scope);
   const [view, setView] = useState<{
-    root: string; target?: string; order: HistoryOrder; page?: HistoryPage; loadingMore?: HistoryDirection; error?: string;
+    root: string; target?: string; order: HistoryOrder; scopeKey?: string; page?: HistoryPage; loadingMore?: HistoryDirection; error?: string;
   }>();
   const request = useRef<(direction?: HistoryDirection) => void>(() => {});
   useEffect(() => {
+    const scope: string[] | undefined = scopeKey === undefined ? undefined : JSON.parse(scopeKey);
     let active = true;
     let running = false;
     let refreshPending = false;
@@ -27,8 +29,8 @@ export function useHistory(root: string, target: string | undefined, order: Hist
       running = true;
       try {
         if (direction && page && range) {
-          setView({ root, target, order, page, loadingMore: direction });
-          const next = await rpc('history', { root, order, ...range });
+          setView({ root, target, order, scopeKey, page, loadingMore: direction });
+          const next = await rpc('history', { root, order, scope, ...range });
           const merged = mergeHistoryPage(page, next, direction);
           if (merged) {
             page = merged;
@@ -37,15 +39,15 @@ export function useHistory(root: string, target: string | undefined, order: Hist
           }
         } else if (page && target && page.commits.some(commit => commit.hash === target)) {
           // Preserve the amount of newer history already loaded when refs refresh.
-          const position = await rpc('history', { root, target, order, limit: 1 });
+          const position = await rpc('history', { root, target, order, scope, limit: 1 });
           const before = page.commits.findIndex(commit => commit.hash === target);
-          page = await rpc('history', { root, order, offset: Math.max(0, position.offset - before), limit: Math.max(pageSize, count) });
+          page = await rpc('history', { root, order, scope, offset: Math.max(0, position.offset - before), limit: Math.max(pageSize, count) });
         } else {
-          page = await rpc('history', { root, target, order, limit: Math.max(pageSize, count) });
+          page = await rpc('history', { root, target, order, scope, limit: Math.max(pageSize, count) });
         }
-        if (active) setView({ root, target, order, page });
+        if (active) setView({ root, target, order, scopeKey, page });
       } catch (error) {
-        if (active) setView({ root, target, order, page, error: error instanceof Error ? error.message : String(error) });
+        if (active) setView({ root, target, order, scopeKey, page, error: error instanceof Error ? error.message : String(error) });
       } finally {
         running = false;
         if (active && refreshPending) {
@@ -56,9 +58,9 @@ export function useHistory(root: string, target: string | undefined, order: Hist
     }
     request.current = load;
     return () => { active = false; request.current = () => {}; };
-  }, [root, target, order]);
-  useEffect(() => { request.current(); }, [root, target, order, revision]);
+  }, [root, target, order, scopeKey]);
+  useEffect(() => { request.current(); }, [root, target, order, revision, scopeKey]);
   const loadMore = useCallback(() => request.current('older'), []);
   const loadNewer = useCallback(() => request.current('newer'), []);
-  return { history: view?.root === root && view.target === target && view.order === order ? view : undefined, loadMore, loadNewer };
+  return { history: view?.root === root && view.target === target && view.order === order && view.scopeKey === scopeKey ? view : undefined, loadMore, loadNewer };
 }

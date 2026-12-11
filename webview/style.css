@@ -206,6 +206,14 @@ nav,
 }
 .tree-filter:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 .tree-filter::placeholder { color: var(--vscode-input-placeholderForeground); }
+.tree-selection-summary { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 8px 6px; color: var(--subtle); font-size: 11px; }
+.refs .tree-selection-summary button { width: auto; padding: 2px 6px; }
+.refs [role='treeitem']:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.branch-row.related-branch:not(.marked-branch) { box-shadow: inset 1px 0 var(--vscode-descriptionForeground, var(--subtle)); }
+.history-scope { min-width: 110px; max-width: 170px; padding: 2px 4px; font: inherit; color: var(--text); background: var(--vscode-dropdown-background, var(--side)); border: 1px solid var(--edge); border-radius: 3px; }
+.history-scope-notice { margin: 0; padding: 4px 10px; font-size: 11px; color: var(--subtle); border-bottom: 1px solid var(--edge); }
+.comparison-actions { display: flex; flex-shrink: 0; gap: 6px; }
+.comparison-actions button { margin: 0; }
 .refs .more-matches { color: var(--vscode-textLink-foreground); }
 .tree-section > summary {
   font-size: 11px;

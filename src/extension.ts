@@ -93,6 +93,12 @@ function diffOptionsValue(value: unknown): DiffOptions | undefined {
   return { contextLines: value.contextLines, wholeFile: value.wholeFile, ignoreWhitespace: value.ignoreWhitespace };
 }
 
+function historyScopeValue(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > 1000 || value.some(ref => typeof ref !== 'string')) throw new Error('Select branches for the history scope.');
+  return value;
+}
+
 function changeValue(value: unknown): Change {
   if (!record(value) || !validPath(value.path) || (value.oldPath !== undefined && !validPath(value.oldPath)) ||
     typeof value.status !== 'string' || !['commit','unstaged','staged','conflict'].includes(String(value.group))) {
@@ -587,12 +593,25 @@ export function activate(context: vscode.ExtensionContext) {
           return snapshotPreview(root, commitHash(params.hash), params.path);
         }
         case 'findCommit': return pickCommit(root, panelClosed.signal);
+        case 'comparisonRef': {
+          const info = await repositoryInfo(root);
+          const refs = { ...info.branchTips, ...Object.fromEntries(Object.entries(info.tags).map(([name, hash]) => ['refs/tags/' + name, hash])) };
+          const current = info.branch ? 'refs/heads/' + info.branch : undefined;
+          const choices = Object.entries(refs).filter(([ref]) => ref !== params.target)
+            .sort(([a], [b]) => a === current ? -1 : b === current ? 1 : a.localeCompare(b))
+            .map(([ref, hash]) => ({ label: ref.replace(/^refs\/(heads|remotes|tags)\//, ''), ref,
+              description: ref.startsWith('refs/heads/') ? 'Local branch' : ref.startsWith('refs/tags/') ? 'Tag' : 'Remote branch', detail: hash.slice(0, 10) }));
+          if (!info.branch && info.head) choices.unshift({ label: 'HEAD', ref: info.head, description: 'Detached HEAD', detail: info.head.slice(0, 10) });
+          const picked = await vscode.window.showQuickPick(choices, { title: 'Compare against…', placeHolder: 'Choose the base branch or tag' });
+          return !closed && allowed.has(root) ? picked?.ref ?? null : null;
+        }
+        case 'historyContains': return git.historyContains(root, commitHash(params.hash), historyScopeValue(params.scope) ?? []);
         case 'recentHistory': return git.recentHistory(root);
         case 'history': {
           const limit = params.limit;
           if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1 || limit > 10000) throw new Error('Invalid history limit.');
           if (params.offset !== undefined && typeof params.offset !== 'number') throw new Error('Invalid history offset.');
-          return git.history(root, limit, params.target === undefined ? undefined : commitHash(params.target), params.offset, historyOrder(params.order));
+          return git.history(root, limit, params.target === undefined ? undefined : commitHash(params.target), params.offset, historyOrder(params.order), historyScopeValue(params.scope));
         }
         case 'info': return repositoryInfo(root);
         case 'remoteWebsites': return remoteWebsites(root);

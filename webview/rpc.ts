@@ -49,7 +49,9 @@ export type Methods = {
   snapshotEntries: [Root & { hash: string; path: string; untrackedParent?: string }, SnapshotEntry[]];
   copySnapshotPaths: [Root & { hash: string; untrackedParent?: string }, void];
   snapshotPreview: [Root & { hash: string; path: string }, SnapshotPreview];
-  history: [Root & { limit: number; target?: string; offset?: number; order: HistoryOrder }, HistoryPage];
+  history: [Root & { limit: number; target?: string; offset?: number; order: HistoryOrder; scope?: string[] }, HistoryPage];
+  historyContains: [Root & { hash: string; scope: string[] }, boolean];
+  comparisonRef: [Root & { target: string }, string | null];
   status: [Root, Change[]];
   info: [Root, RepositoryInfo];
   remoteWebsites: [Root, Record<string, RemoteWebsite>];
@@ -114,7 +116,7 @@ window.addEventListener('message', ({ data }) => {
 const queryActivity = new QueryActivity();
 const loadingMethods = new Set<keyof Methods>([
   'repos', 'repositoryLayout', 'integrationState', 'pendingMergeSetup', 'info', 'remoteWebsites', 'remoteBranchActions', 'status', 'submodules',
-  'worktrees', 'stashes', 'localBranchStatus', 'branchActivity', 'recentHistory', 'history', 'findCommit',
+  'worktrees', 'stashes', 'localBranchStatus', 'branchActivity', 'recentHistory', 'history', 'historyContains', 'findCommit',
   'files', 'diffPreview', 'diff', 'commitDetails', 'snapshotEntries', 'snapshotPreview', 'amendStaged',
   'lastCommitMessage', 'conflictVersions', 'submoduleComparison', 'submoduleFileDiff',
 ]);

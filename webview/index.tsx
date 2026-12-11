@@ -16,8 +16,11 @@ import { historyScrollTop } from './historyPages';
 import { preferences, remember, rpc, useQuery, useRepositoryLoading, type Methods } from './rpc';
 import { Sidebar, Toolbar } from './sidebar';
 import { submoduleActions, type OpenSubmodule } from './submoduleActions';
-import { useMenu, ActionMenu, type Menus } from './menu';
+import { useMenu, ActionMenu, type MenuItem, type Menus } from './menu';
 import { CommitComposer, type AmendSession } from './composer';
+import { revisionSelection } from './revisionSelection';
+import { graphKeyIndex, graphScrollForRow } from './historyPages';
+import { comparisonActions } from './comparisonActions';
 import './style.css';
 
 const palette = ['blue', 'purple', 'green', 'orange', 'yellow', 'red'];
@@ -236,6 +239,16 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
     void rpc('saveLayout', { root, ...change }).catch(error => setFailure(error.message));
   }
   const [revisionKeys, setRevisionKeys] = useState<string[]>([]);
+  const [scopeMode, setScopeMode] = useState<'all' | 'current' | 'selected'>('all');
+  const [scopedBranches, setScopedBranches] = useState<string[]>([]);
+  const [scopeNotice, setScopeNotice] = useState('');
+  const navigationVersion = useRef(0);
+  const scopeCheck = useRef<string | undefined>(undefined);
+  const previousCurrentScope = useRef<string | undefined>(undefined);
+  const graphAnchor = useRef<string | undefined>(undefined);
+  const graphFocus = useRef<string | undefined>(undefined);
+  const [focusedCommit, setFocusedCommit] = useState<string>();
+  const graphStep = useRef<{ hash: string; direction: number; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean } | undefined>(undefined);
   const pendingComparison = useQuery('pendingComparison', { root }, 0);
   const [requestedComparison, setRequestedComparison] = useState<ComparisonSelection>();
   useEffect(() => {
@@ -353,9 +366,12 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   const graphScroll = useRef<HTMLDivElement>(null);
   const scrollTop = useRef(0);
   const [viewport, setViewport] = useState({ top: 0, height: 450 });
-  const { history, loadMore, loadNewer } = useHistory(root, historyTarget, order, revision);
-  const recent = useQuery('recentHistory', !history && !historyTarget ? { root } : null, 0);
-  const preview = !history && !!recent?.value?.length && !historyTarget;
+  const scopeRefs = scopeMode === 'all' ? undefined : scopeMode === 'selected' ? scopedBranches
+    : info?.value?.head ? [info.value.branch ? 'refs/heads/' + info.value.branch : 'HEAD'] : [];
+  const selectedBranchRefs = revisionKeys.filter(key => /^refs\/(heads|remotes)\//.test(key));
+  const { history, loadMore, loadNewer } = useHistory(root, historyTarget, order, revision, scopeRefs);
+  const recent = useQuery('recentHistory', scopeMode === 'all' && !history && !historyTarget ? { root } : null, 0);
+  const preview = scopeMode === 'all' && !history && !!recent?.value?.length && !historyTarget;
   const status = useQuery('status', { root }, worktreeRevision);
   const modules = useQuery('submodules', { root }, worktreeRevision);
   const amendHead = amend?.original?.head;
@@ -415,24 +431,31 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   const conflicts = status?.value?.filter((c) => c.group === 'conflict') ?? [];
   const changeCount = new Set(status?.value?.map((c) => c.path)).size;
 
-  const previousHistory = useRef<{ commits: Commit[]; target?: string; order: HistoryOrder }>(undefined);
+  const scopeKey = JSON.stringify(scopeRefs);
+  useEffect(() => {
+    if (scopeMode !== 'current') { previousCurrentScope.current = undefined; return; }
+    const identity = info?.value?.branch ?? info?.value?.head ?? undefined;
+    if (previousCurrentScope.current && identity && previousCurrentScope.current !== identity) changeScope('current');
+    previousCurrentScope.current = identity;
+  }, [scopeMode, info?.value?.branch, info?.value?.branch ? undefined : info?.value?.head]);
+  const previousHistory = useRef<{ commits: Commit[]; target?: string; order: HistoryOrder; scopeKey?: string }>(undefined);
   useLayoutEffect(() => {
     const pane = graphScroll.current;
     if (!pane || !commits || local) return;
     const previous = previousHistory.current;
-    previousHistory.current = { commits, target: historyTarget, order };
-    if (!revealOnLoad.current && previous && previous.target === historyTarget && previous.order === order) {
+    previousHistory.current = { commits, target: historyTarget, order, scopeKey };
+    if (!revealOnLoad.current && previous && previous.target === historyTarget && previous.order === order && previous.scopeKey === scopeKey) {
       scrollTop.current = historyScrollTop(previous.commits, commits, scrollTop.current);
     }
     if (revealOnLoad.current) {
       const index = commits.findIndex(commit => commit.hash === revealOnLoad.current);
-      if (index < 0 && !preview && !historyTarget) {
+      if (index < 0 && !preview && !historyTarget && scopeCheck.current !== revealOnLoad.current) {
         // A preview row the user chose may fall outside the full first page.
         setHistoryTarget(revealOnLoad.current);
         return;
       }
       if (index >= 0) scrollTop.current = index * 30;
-      if (!preview) revealOnLoad.current = undefined;
+      if (!preview && scopeCheck.current !== revealOnLoad.current) revealOnLoad.current = undefined;
     }
     pane.scrollTop = scrollTop.current;
     const measure = () => setViewport({ top: pane.scrollTop, height: pane.clientHeight });
@@ -440,12 +463,26 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
     const observer = new ResizeObserver(measure);
     observer.observe(pane);
     return () => observer.disconnect();
-  }, [local, commits, preview, historyTarget, order]);
+  }, [local, commits, preview, historyTarget, order, scopeKey]);
 
   // Keep only the visible graph rows and a small keyboard-navigation buffer in the DOM.
   const first = Math.max(0, Math.floor(viewport.top / 30) - 8);
   const last = Math.min(commits?.length ?? 0, Math.ceil((viewport.top + viewport.height) / 30) + 8);
   const count = commits?.length ?? 0;
+  useLayoutEffect(() => {
+    const pane = graphScroll.current;
+    if (!pane || !graphFocus.current) return;
+    const row = pane.querySelector<HTMLButtonElement>(`[data-commit-hash="${graphFocus.current}"]`);
+    if (row) { row.focus({ preventScroll: true }); graphFocus.current = undefined; }
+  });
+  useLayoutEffect(() => {
+    const step = graphStep.current;
+    if (!step || !commits) return;
+    const index = commits.findIndex(commit => commit.hash === step.hash);
+    if (index < 0) { graphStep.current = undefined; return; }
+    const target = commits[index + step.direction];
+    if (index >= 0 && target) { graphStep.current = undefined; navigateGraph(index + step.direction, step); }
+  }, [commits]);
   const nearEnd = viewport.top + viewport.height >= (count - 20) * 30;
   const nearStart = viewport.top <= 10 * 30;
   useEffect(() => {
@@ -525,6 +562,15 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   function openSubmodule(path: string, newWindow?: boolean) {
     void rpc('openSubmodule', { root, path, newWindow }).catch(error => setFailure(error.message));
   }
+  function compare(base: string, target: string) {
+    setLocal(false); setInspector('Changes'); chooseRevisions([base, target]);
+  }
+  function comparisonItems(target: string, ref?: string): MenuItem[] {
+    return comparisonActions(info?.value, target, ref, compare, targetKey => {
+        void rpc('comparisonRef', { root, target: targetKey }).then(base => { if (base) compare(base, targetKey); })
+          .catch(error => setFailure(error.message));
+    });
+  }
   const actions = {
     info: info?.value,
     remoteWebsites: remoteWebsites?.value,
@@ -570,10 +616,13 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
     />
   );
   function chooseRevisions(keys: string[], scroll = true) {
+    navigationVersion.current++;
+    if (scroll) { graphFocus.current = undefined; graphStep.current = undefined; }
+    if (!keys.length) graphAnchor.current = undefined;
     setRevisionKeys(keys);
     setHistFile('');
     const key = keys.at(-1);
-    if (!key) return;
+    if (!key) { revealOnLoad.current = undefined; scopeCheck.current = undefined; return; }
     const oid = key.startsWith('refs/') ? tips?.[key] : key;
     if (!oid) return;
     if (keys.length === 2) setInspector('Changes');
@@ -596,8 +645,22 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
     const keys = revisions.map(r => r.key);
     chooseRevisions(!additive ? [key] : selectedKeys.has(key) ? keys.filter(k => k !== key) : [...keys, key], scroll);
   }
-  function pickCommit(c: Commit, additive = false) {
-    chooseRevision(c.hash, additive, additive && selectedKeys.has(c.hash) && revisions.length > 1);
+  function pickCommit(c: Commit, modifiers: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean } = {}) {
+    graphStep.current = undefined;
+    const next = revisionSelection(revisions.map(revision => revision.key), commits?.map(commit => commit.hash) ?? [], graphAnchor.current,
+      c.hash, !!modifiers.shiftKey, !!(modifiers.ctrlKey || modifiers.metaKey));
+    graphAnchor.current = next.anchor;
+    chooseRevisions(next.keys, false); setHash(c.hash);
+  }
+  function navigateGraph(index: number, modifiers: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean }) {
+    const commit = commits?.[index], pane = graphScroll.current;
+    if (!commit || !pane) return;
+    if (modifiers.shiftKey || (!modifiers.ctrlKey && !modifiers.metaKey)) pickCommit(commit, modifiers);
+    graphFocus.current = commit.hash;
+    pane.scrollTop = graphScrollForRow(index, pane.scrollTop, pane.clientHeight);
+    scrollTop.current = pane.scrollTop;
+    setViewport({ top: pane.scrollTop, height: pane.clientHeight });
+    setFocusedCommit(commit.hash);
   }
   function reveal(oid: string) { chooseRevisions([oid]); }
   const detail =
@@ -608,6 +671,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
         ? (selected.parents.length > 1 ? 'first parent ' : 'parent ') + selected.parents[0].slice(0, 8)
         : 'root commit · empty tree');
   function revealInGraph(tip: string) {
+    const version = ++navigationVersion.current;
     setLocal(false);
     setHash(tip);
     setHistFile('');
@@ -618,8 +682,25 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
       if (graphScroll.current) graphScroll.current.scrollTop = scrollTop.current;
     } else {
       revealOnLoad.current = tip;
-      setHistoryTarget(tip);
+      if (scopeRefs !== undefined) {
+        scopeCheck.current = tip;
+        void rpc('historyContains', { root, hash: tip, scope: scopeRefs }).then(inside => {
+          if (navigationVersion.current !== version) return;
+          scopeCheck.current = undefined;
+          if (!inside) { setScopeMode('all'); setScopeNotice('Showing all history to reveal a commit outside the previous scope.'); }
+          setHistoryTarget(tip);
+        }).catch(error => {
+          if (navigationVersion.current === version) { scopeCheck.current = undefined; revealOnLoad.current = undefined; setFailure(error.message); }
+        });
+      } else setHistoryTarget(tip);
     }
+  }
+  function changeScope(mode: 'all' | 'current' | 'selected') {
+    navigationVersion.current++; scopeCheck.current = undefined; graphFocus.current = undefined; graphStep.current = undefined;
+    if (mode === 'selected') setScopedBranches(selectedBranchRefs);
+    setScopeMode(mode); setScopeNotice(''); setHistoryTarget(undefined);
+    revealOnLoad.current = undefined; scrollTop.current = 0;
+    if (graphScroll.current) graphScroll.current.scrollTop = 0;
   }
   const fileDivider = <Split label="File list width" vertical value={width} set={n => {
     setWidth(n);
@@ -641,6 +722,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
         }}
         createBranch={tip => { void run('Creating branch…', 'createLocalBranch', { root, tip }).catch(() => {}); }}
         integrationItems={integrationItems}
+        comparisonItems={comparisonItems}
         createWorktree={() => { void run('Creating worktree…', 'createWorktree', { root }).catch(() => {}); }}
         openWorktree={path => { void rpc('openWorktree', { root, path }).catch(error => setFailure(error.message)); }}
         deleteWorktree={path => { void run('Deleting worktree…', 'deleteWorktree', { root, path }).catch(() => {}); }}
@@ -713,6 +795,15 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
               <div className="graph-head">
                 <div className="graph-controls">
                   <strong>Commit graph</strong>
+                  <select className="history-scope" aria-label="History scope" value={scopeMode}
+                    title={scopeRefs?.join('\n') ?? 'Commits from all branches, tags, and stashes'}
+                    onChange={event => changeScope(event.target.value as 'all' | 'current' | 'selected')}>
+                    <option value="all">All history</option>
+                    <option value="current">Current branch</option>
+                    <option value="selected" disabled={!selectedBranchRefs.length && scopeMode !== 'selected'}>Selected branches</option>
+                  </select>
+                  {scopeMode === 'selected' && <button className="bulk" disabled={!selectedBranchRefs.length || JSON.stringify(selectedBranchRefs) === JSON.stringify(scopedBranches)}
+                    onClick={() => changeScope('selected')}>Use selected branches</button>}
                   <button className="bulk" onClick={() => {
                     void rpc('findCommit', { root }).then(match => { if (match) reveal(match); })
                       .catch(error => setFailure(error.message));
@@ -749,8 +840,19 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
                 <span>Date</span>
                 <span className="commit-sha">SHA</span>
               </div>
+              {scopeNotice && <p className="history-scope-notice" role="status">{scopeNotice}</p>}
               <div
                 className="history-scroll"
+                role="listbox" aria-label="Commit history" aria-multiselectable="true"
+                tabIndex={commits?.slice(first, last).some(commit => commit.hash === (focusedCommit ?? selected?.hash)) ? -1 : 0}
+                onFocus={event => {
+                  if (event.target === event.currentTarget) {
+                    const commit = commits?.[Math.min(Math.floor(viewport.top / 30), count - 1)];
+                    if (commit) {
+                      event.currentTarget.querySelector<HTMLButtonElement>(`[data-commit-hash="${commit.hash}"]`)?.focus({ preventScroll: true });
+                    }
+                  }
+                }}
                 ref={graphScroll}
                 onScroll={(e) => {
                   if (commits) {
@@ -762,7 +864,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
                 {!commits ? (
                   !history?.error && <p className="empty">Loading history…</p>
                 ) : !commits.length ? (
-                  <p className="empty">No commits yet.</p>
+                  <p className="empty">{scopeMode === 'all' ? 'No commits yet.' : 'No commits in this history scope.'}</p>
                 ) : (
                   <div
                     style={{
@@ -778,23 +880,28 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
                       return (
                         <button
                           key={c.hash}
+                          data-commit-hash={c.hash} role="option" aria-selected={marked}
+                          tabIndex={c.hash === (focusedCommit ?? selected?.hash) ? 0 : -1}
+                          onFocus={() => setFocusedCommit(c.hash)}
                           className={'commit ' + (marked ? 'selected' : '')}
-                          aria-pressed={marked}
-                          {...menus.bindings(c.hash.slice(0, 8), [[{ label: 'Inspect commit', run: () => pickCommit(c) }], integrationItems(c.hash), [
+                          {...menus.bindings(c.hash.slice(0, 8), () => [[{ label: 'Inspect commit', run: () => pickCommit(c) }], comparisonItems(c.hash), integrationItems(c.hash), [
                             { label: 'Copy commit hash', run: () => copy(c.hash) },
                             { label: 'Copy commit subject', run: () => copy(c.subject) },
                           ]])}
-                          onClick={event => pickCommit(c, event.ctrlKey || event.metaKey)}
+                          onClick={event => pickCommit(c, event)}
                           onKeyDown={(e) => {
-                            const offset = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
-                            if (!offset || !commits[i + offset]) return;
+                            const target = graphKeyIndex(commits.length, i, e.key, viewport.height);
+                            if (target === undefined || e.altKey) return;
+                            graphAnchor.current ??= c.hash;
                             e.preventDefault();
-                            pickCommit(commits[i + offset]);
-                            const next =
-                              offset === 1
-                                ? e.currentTarget.nextElementSibling
-                                : e.currentTarget.previousElementSibling;
-                            (next as HTMLButtonElement | null)?.focus();
+                            e.stopPropagation();
+                            if (target === i && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && history?.page && history.page.commits.length < historyLimit) {
+                              const direction = e.key === 'ArrowDown' ? 1 : -1;
+                              if (direction === 1 ? history.page.hasMore : history.page.offset > 0) {
+                                graphStep.current = { hash: c.hash, direction, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey };
+                                if (direction === 1) loadMore(); else loadNewer();
+                              }
+                            } else navigateGraph(target, e);
                           }}
                         >
                           <span className="summary">
@@ -817,6 +924,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
                   </div>
                 )}
                 {history?.error && <StatusMessage message={history.error} />}
+                {history?.error && scopeMode !== 'all' && <button className="bulk" onClick={() => changeScope('all')}>Show all history</button>}
                 {history?.loadingMore && <p className="empty" role="status">Loading {history.loadingMore} commits…</p>}
                 {history?.page && (history.page.hasMore || history.page.offset > 0) && history.page.commits.length === historyLimit && (
                   <p className="empty">Showing {count.toLocaleString()} commits.</p>
@@ -834,6 +942,10 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
             {pair ? (
               <div className="detail-title" title={pair.map(r => r.oid).join(' → ')}>
                 <strong>Comparing {pair[0].label} → {pair[1].label}</strong>
+                <div className="comparison-actions">
+                  <button className="bulk" onClick={() => chooseRevisions([pair[1].key, pair[0].key], false)}>Swap sides</button>
+                  <button className="bulk" onClick={() => chooseRevisions([pair[1].key], false)}>Clear comparison</button>
+                </div>
               </div>
             ) : selected && (
               <div className="detail-title">
