@@ -228,6 +228,12 @@ export function activate(context: vscode.ExtensionContext) {
     async function dispatch(method: string, params: Record<string, unknown>) {
       if (!vscode.workspace.isTrusted) throw new Error('Trust this workspace to access Git.');
       if (method === 'openOperationLog') { output.show(true); return; }
+      if (method === 'maximizeEditor') {
+        for (const command of ['workbench.action.closeSidebar', 'workbench.action.closeAuxiliaryBar', 'workbench.action.closePanel']) {
+          await vscode.commands.executeCommand(command);
+        }
+        return;
+      }
       if (method === 'layoutChanged') { rememberPlacement(); return; }
       if (method === 'repos') {
         let roots = await repositories.roots();

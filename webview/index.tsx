@@ -1150,6 +1150,10 @@ function App() {
             aria-label={refreshing ? 'Refreshing' : 'Refresh'} aria-busy={refreshing} disabled={refreshing} onClick={requestRefresh}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 6a5.2 5.2 0 1 0 .2 3M13 2.5V6H9.5" /></svg>
           </button>
+          <button className="header-icon" title="Maximize editor (hide sidebars and bottom panel)" aria-label="Maximize editor"
+            onClick={() => void rpc('maximizeEditor', {}).catch(error => setSelectionError(error.message))}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" /></svg>
+          </button>
         </div>
       </header>
       <StatusMessage message={selectionError} dismiss={() => setSelectionError('')} />

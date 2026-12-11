@@ -25,6 +25,7 @@ export type Methods = {
   saveConflictResolution: [Root & { path: string; token: string; workingToken: string; text: string }, void];
   operationStatus: [Root, string];
   openOperationLog: [{}, void];
+  maximizeEditor: [{}, void];
   layoutChanged: [{}, void];
   repos: [{}, { roots: string[]; preferred?: string; historyOrder: HistoryOrder }];
   worktrees: [Root, Worktree[]];
