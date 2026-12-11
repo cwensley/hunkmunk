@@ -858,9 +858,10 @@ test('fetch all discovers new branches from both configured remotes', async t =>
   git(root, 'remote', 'add', 'second', second);
   git(root, 'commit', '--allow-empty', '-qm', 'Seed remotes');
   const head = git(root, 'rev-parse', 'HEAD');
-  // Push by path so the local remote-tracking refs appear only after fetching.
-  git(root, 'push', '-q', bare, 'HEAD:refs/heads/one');
-  git(root, 'push', '-q', second, 'HEAD:refs/heads/two');
+  // Populate the remotes from their side so no local tracking refs are updated.
+  // Pushing by path can update tracking refs when the path matches a remote URL.
+  git(bare, 'fetch', '-q', root, 'HEAD:refs/heads/one');
+  git(second, 'fetch', '-q', root, 'HEAD:refs/heads/two');
   assert.deepEqual((await repositoryInfo(root)).remoteBranches, []);
   await operate(root, { kind: 'fetchAll' });
   assert.equal(git(root, 'rev-parse', 'refs/remotes/origin/one'), head);
