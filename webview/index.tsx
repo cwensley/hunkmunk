@@ -229,9 +229,9 @@ function FileGroup({
   );
 }
 
-function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, order, setOrder, integration }: {
+function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repositoryLayout, order, setOrder, integration }: {
   integration?: { value?: IntegrationState | null; error?: string };
-  worktreeRevision: number; repositoryLayout: RepositoryLayout; root: string; revision: number; refresh: () => void;
+  worktreeRevision: number; repositoryLayout: RepositoryLayout; root: string; revision: number; refresh: () => void; refreshRequest: number;
   order: HistoryOrder; setOrder: (order: HistoryOrder) => void;
 }) {
   const [sidebarWidth, setSidebarWidth] = useState(repositoryLayout.width);
@@ -362,6 +362,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
   const refsByCommit = useMemo(() => new Map<string, unknown>([...branchesByCommit, ...tagsByCommit]), [branchesByCommit, tagsByCommit]);
   const [showTags, setShowTags] = useState(preferences().showTags ?? true);
   const [failure, setFailure] = useState('');
+  useEffect(() => { setFailure(''); }, [refreshRequest]);
   const [height, setHeight] = useState(preferences().height ?? 53);
   const [width, setWidth] = useState(preferences().width ?? 32);
   const graphScroll = useRef<HTMLDivElement>(null);
@@ -1078,6 +1079,7 @@ function App() {
   const [chosenOrder, chooseOrder] = useState<HistoryOrder>();
   const [selectionError, setSelectionError] = useState('');
   const [refreshRequested, setRefreshRequested] = useState(false);
+  const [refreshRequest, setRefreshRequest] = useState(0);
   const refreshClickPending = useRef(false);
   const refresh = () => {
     setRevision(n => n + 1);
@@ -1107,6 +1109,8 @@ function App() {
   function requestRefresh() {
     if (refreshing || refreshClickPending.current) return;
     refreshClickPending.current = true;
+    setSelectionError('');
+    setRefreshRequest(n => n + 1);
     setRefreshRequested(true);
     refresh();
   }
@@ -1160,7 +1164,7 @@ function App() {
       {repos?.error || savedLayout?.error ? (
         <StatusMessage message={repos?.error || savedLayout?.error} />
       ) : root && savedLayout?.value ? (
-        <Repo integration={integration} worktreeRevision={worktreeRevision} repositoryLayout={savedLayout.value} key={root} root={root} revision={revision} refresh={refresh}
+        <Repo integration={integration} worktreeRevision={worktreeRevision} repositoryLayout={savedLayout.value} key={root} root={root} revision={revision} refresh={refresh} refreshRequest={refreshRequest}
           order={chosenOrder ?? repos?.value?.historyOrder ?? 'date'} setOrder={order => {
             chooseOrder(order);
             void rpc('setHistoryOrder', { root, order }).catch(error => setSelectionError(error.message));
