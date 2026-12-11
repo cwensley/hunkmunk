@@ -24,16 +24,32 @@ function fixture(ahead: number, behind: number) {
 
 test('sync actions distinguish ahead, behind, diverged, and up-to-date branches', () => {
   const ahead = fixture(2, 0).actions();
-  assert.equal(ahead.push.enabled, true); assert.equal(ahead.pull.enabled, false); assert.equal(ahead.forcePush.enabled, false);
+  assert.equal(ahead.push.enabled, true); assert.equal(ahead.pull.enabled, true); assert.equal(ahead.forcePush.enabled, false);
   const behind = fixture(0, 2).actions();
   assert.equal(behind.push.enabled, false); assert.match(behind.push.reason!, /behind/);
   assert.equal(behind.pull.enabled, true); assert.equal(behind.forcePush.enabled, true); assert.equal(behind.pushAndCreatePullRequest.enabled, false);
   const diverged = fixture(2, 2).actions();
-  assert.equal(diverged.push.enabled, false); assert.equal(diverged.pull.enabled, false); assert.equal(diverged.forcePush.enabled, true);
-  assert.match(diverged.pull.reason!, /diverged/);
+  assert.equal(diverged.push.enabled, false); assert.equal(diverged.pull.enabled, true); assert.equal(diverged.forcePush.enabled, true);
   const current = fixture(0, 0).actions();
-  assert.equal(current.push.enabled, false); assert.equal(current.pull.enabled, false); assert.equal(current.forcePush.enabled, false);
+  assert.equal(current.push.enabled, false); assert.equal(current.pull.enabled, true); assert.equal(current.forcePush.enabled, false);
   assert.equal(current.createPullRequest.enabled, true);
+});
+
+test('pull remains available with pending, stale or missing tracking refs and only requires a committed checkout with an upstream', () => {
+  const f = fixture(0, 0);
+  assert.equal(localBranchActions(f.info, 'feature', undefined, undefined, undefined).pull.enabled, true);
+  f.info.branchTips[f.state.upstream] = 'changed-since-snapshot';
+  assert.equal(f.actions().pull.enabled, true);
+  delete f.info.branchTips[f.state.upstream];
+  f.state.upstreamState = 'missing'; delete f.state.counts; delete f.state.upstreamTip;
+  assert.equal(f.actions().pull.enabled, true);
+  delete f.info.localUpstreams.feature;
+  assert.equal(f.actions().pull.enabled, false);
+  f.info.localUpstreams.feature = f.state.upstream;
+  f.info.branch = 'main';
+  assert.equal(f.actions().pull.enabled, false);
+  f.info.branch = 'feature'; delete f.info.branchTips['refs/heads/feature'];
+  assert.equal(f.actions().pull.enabled, false);
 });
 
 test('a behind local branch can open a valid published PR, while push-and-create requires a valid push', () => {

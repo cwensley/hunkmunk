@@ -13,6 +13,7 @@ import { diff, files, history, lastCommitMessage, mutate } from '../src/git';
 import { snapshotEntries, snapshotPreview } from '../src/commitInspector';
 import { searchCommits } from '../src/commitSearch';
 import { graphBranchLabels, graphTagLabels } from '../webview/graphRefs';
+import { localBranchActions } from '../webview/branchActions';
 import { buildBranchTree } from '../webview/branchTree';
 import { historyPageRequest, mergeHistoryPage } from '../webview/historyPages';
 import { canSelectMergedBranch, describeBranches } from '../webview/branchStatus';
@@ -573,6 +574,10 @@ test('fetch exposes remote branches, checkout tracks one, and pull permits only 
   assert.equal((await repositoryInfo(root)).upstream, 'origin/topic');
   writeFileSync(join(peer, 'topic'), 'updated');
   git(peer, 'commit', '-qam', 'fast forward'); git(peer, 'push', '-q');
+  const cached = await repositoryInfo(root);
+  const snapshot = (await localBranchStatus(root, cached.head))['refs/heads/topic'];
+  assert.deepEqual(snapshot.counts, { ahead: 0, behind: 0 });
+  assert.equal(localBranchActions(cached, 'topic', snapshot, undefined, undefined).pull.enabled, true);
   await assert.rejects(operate(root, { kind: 'pull', branch: 'main' }), /checked-out branch changed/);
   write('notes', 'staged');
   git(root, 'add', 'notes');

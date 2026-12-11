@@ -41,12 +41,13 @@ export function localBranchActions(info: RepositoryInfo | undefined, branch: str
   const noCommit = deny(branch ? 'Commit on this branch before publishing it.' : 'Select a local branch first.');
   const checking = deny('Checking branch sync state…');
   let push = !tip ? noCommit : !upstream ? unpublished : !remote ? deny('This upstream is a local branch, not a push remote.') : checking;
-  let pull = !tip ? noCommit : !upstream ? unpublished : checking;
+  // Pull fetches first, so cached tracking refs and sync counts cannot decide
+  // whether there is anything to pull (or whether the remote still diverges).
+  let pull = !tip ? noCommit : !upstream ? unpublished : allow;
   let forcePush = push;
   if (tip && upstream && state) {
     if (state.upstreamState === 'missing') {
       if (remote) push = allow; // A deleted upstream can be republished normally.
-      pull = deny('The upstream is missing. Fetch or republish the branch first.');
       forcePush = deny('Fetch an existing upstream before force pushing.');
     } else if (state.counts) {
       const { ahead, behind } = state.counts;
@@ -55,8 +56,6 @@ export function localBranchActions(info: RepositoryInfo | undefined, branch: str
           : ahead ? allow : deny('This branch is already up to date.');
         forcePush = behind ? allow : deny(ahead ? 'A normal push is sufficient.' : 'This branch is already up to date.');
       }
-      pull = ahead && behind ? deny('Branches have diverged. A fast-forward pull cannot succeed; merge or rebase instead.')
-        : behind ? allow : deny('There are no upstream commits to pull.');
     }
   }
   if (branch !== info?.branch) pull = deny('Check out this branch before pulling.');
