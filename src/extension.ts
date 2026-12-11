@@ -1,3 +1,4 @@
+import { checkoutTag, deleteReference, referenceForDeletion } from './referenceActions';
 import * as vscode from 'vscode';
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
@@ -685,7 +686,7 @@ export function activate(context: vscode.ExtensionContext) {
           const tip = commitHash(params.tip);
           const name = await vscode.window.showInputBox({
             title: 'New local branch',
-            prompt: `Create a branch from HEAD at ${tip.slice(0, 10)}`,
+            prompt: `Create a branch at ${tip.slice(0, 10)}`,
             placeHolder: 'Branch name',
             validateInput: value => git.branchNameError(root, value),
           });
@@ -693,6 +694,23 @@ export function activate(context: vscode.ExtensionContext) {
             await createLocalBranch(root, name, tip);
             refresh();
           } else return null;
+          return;
+        }
+        case 'checkoutTag': {
+          if (typeof params.ref !== 'string') throw new Error('Choose a tag.');
+          return checkoutTag(root, params.ref, commitHash(params.tip),
+            vscode.workspace.getConfiguration('hunkmunk', vscode.Uri.file(root)).get<boolean>('autoStash', false));
+        }
+        case 'deleteReference': {
+          if (typeof params.ref !== 'string') throw new Error('Choose a reference.');
+          const target = await referenceForDeletion(root, params.ref, commitHash(params.tip));
+          const label = target.remote ? 'remote branch' : 'local tag';
+          const answer = await vscode.window.showWarningMessage(`Delete ${label} “${target.ref.replace(/^refs\/(remotes|tags)\//, '')}”?`,
+            { modal: true, detail: target.remote
+              ? `This deletes the branch from ${target.remote.remote}. Local branches are kept. Deletion will fail if the remote branch changed since your last fetch.`
+              : `This deletes the tag in ${root}. Tags on remotes are kept.` }, 'Delete');
+          if (answer !== 'Delete' || closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
+          await deleteReference(root, target);
           return;
         }
         case 'editLocalBranch': {

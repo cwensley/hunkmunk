@@ -69,6 +69,8 @@ export type Methods = {
   branchPullRequest: [Root & { branch: string; remote?: string; push?: boolean; remoteBranch?: boolean }, void];
   selectedBranchAction: [Root & { action: BatchBranchAction; branches: SelectedBranch[] }, { pins?: string[]; error?: string } | null];
   createLocalBranch: [Root & { tip: string }, void];
+  checkoutTag: [Root & { ref: string; tip: string }, void];
+  deleteReference: [Root & { ref: string; tip: string }, void | null];
   editLocalBranch: [Root & { action: 'rename' | 'delete'; branch: string; tip: string }, string[] | null];
   copy: [Root & { text: string }, void];
   files: [Root & { hash: string; base?: string; stash?: boolean }, Change[]];

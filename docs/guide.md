@@ -25,6 +25,8 @@ Image diffs support PNG, JPEG, GIF, WebP, BMP, ICO, AVIF, and SVG. Use **Side by
 
 The commit graph’s **…** menu contains **Date order**, which uses commit dates while keeping children above parents, and **Topological order**, which groups parallel development. The workspace remembers your choice. **Show tags** toggles tag labels on the graph and remembers the setting for this tab; tags are visible by default.
 
+Right-click a commit in history to open a separate submenu for each local branch, remote branch, and tag at that commit. Local branch menus offer checkout, rename, delete, sync, comparison, integration, and name copying. Remote branch menus offer tracking checkout, fetch, PR creation, comparison, integration, copying, and deletion from the remote. Remote deletion requires confirmation and refuses if the remote branch changed since the last fetch. Tag menus offer detached checkout, creating a local branch, comparison, copying, and deleting the local tag. Hidden graph tag labels still have menus. Open submenus with the mouse or **Right Arrow**; **Left Arrow** returns to the parent menu.
+
 Expand **Tags** in the history tree to browse lightweight and annotated tags pointing to commits, grouped by slash-separated names. The tree filter also searches tags. Select a tag to reveal its commit, or use its context menu to copy the tag name or commit hash. Tags remain available in the tree when graph tag labels are hidden.
 
 Local and remote labels appear at their commit. A local branch and upstream sharing a tip use one label; hover over its cloud for the full upstream name. Different tips have separate labels. The sidebar’s standalone **HEAD** node appears only when detached.

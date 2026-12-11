@@ -1,3 +1,4 @@
+import { commitReferenceMenus } from './referenceMenus';
 import { HeaderMessages, StatusMessage, StatusMessages } from './statusMessages';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -884,7 +885,14 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
                           tabIndex={c.hash === (focusedCommit ?? selected?.hash) ? 0 : -1}
                           onFocus={() => setFocusedCommit(c.hash)}
                           className={'commit ' + (marked ? 'selected' : '')}
-                          {...menus.bindings(c.hash.slice(0, 8), () => [[{ label: 'Inspect commit', run: () => pickCommit(c) }], comparisonItems(c.hash), integrationItems(c.hash), [
+                          {...menus.bindings(c.hash.slice(0, 8), () => [[{ label: 'Inspect commit', run: () => pickCommit(c) }], comparisonItems(c.hash), integrationItems(c.hash), commitReferenceMenus(c.hash, {
+                            ...actions, comparisonItems, integrationItems,
+                            createBranch: tip => { void run('Creating branch…', 'createLocalBranch', { root, tip }).catch(() => {}); },
+                            editBranch: (action, branch, tip) => { void run(action === 'rename' ? 'Renaming branch…' : 'Deleting branch…',
+                              'editLocalBranch', { root, action, branch, tip }).catch(() => {}); },
+                            deleteReference: (ref, tip) => { void run('Deleting reference…', 'deleteReference', { root, ref, tip }).catch(() => {}); },
+                            checkoutTag: (ref, tip) => { void run('Checking out tag…', 'checkoutTag', { root, ref, tip }).catch(() => {}); },
+                          }), [
                             { label: 'Copy commit hash', run: () => copy(c.hash) },
                             { label: 'Copy commit subject', run: () => copy(c.subject) },
                           ]])}

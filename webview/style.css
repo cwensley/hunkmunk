@@ -845,3 +845,5 @@ time {
 
 .invisible-tab { position: relative; }
 .invisible-tab::before { content: '→'; position: absolute; left: 0; }
+
+.menu-arrow { float: right; padding-left: 16px; }
