@@ -61,7 +61,8 @@ function Split({
   set: (value: number) => void;
 }) {
   const min = sidebar ? 12 : 16;
-  const clamp = (n: number) => Math.round(Math.min(max, Math.max(min, n)));
+  const clamp = (n: number) => Math.min(max, Math.max(min, n));
+  const drag = useRef<{ pointerId: number; position: number; value: number; size: number } | undefined>(undefined);
   return (
     <div
       className={'split ' + (vertical ? 'vertical' : 'horizontal') + (sidebar ? ' sidebar-divider' : '')}
@@ -82,16 +83,29 @@ function Split({
         }
       }}
       onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        const rect = e.currentTarget.parentElement!.getBoundingClientRect();
+        // Track movement from the grab point: the parent can also contain
+        // toolbars and banners before the pane whose percentage we resize.
+        drag.current = {
+          pointerId: e.pointerId,
+          position: vertical ? e.clientX : e.clientY,
+          value,
+          size: vertical ? rect.width : rect.height,
+        };
         e.currentTarget.setPointerCapture(e.pointerId);
       }}
       onPointerMove={(e) => {
-        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-        const rect = e.currentTarget.parentElement!.getBoundingClientRect();
-        set(
-          clamp(
-            100 * (vertical ? (e.clientX - rect.left) / rect.width : (e.clientY - rect.top) / rect.height),
-          ),
-        );
+        const start = drag.current;
+        if (!start || start.pointerId !== e.pointerId || !e.currentTarget.hasPointerCapture(e.pointerId) || start.size <= 0) return;
+        const position = vertical ? e.clientX : e.clientY;
+        set(clamp(start.value + 100 * (position - start.position) / start.size));
+      }}
+      onPointerUp={(e) => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+      }}
+      onLostPointerCapture={() => {
+        drag.current = undefined;
       }}
     />
   );
