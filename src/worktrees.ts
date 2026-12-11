@@ -61,7 +61,13 @@ export async function worktrees(root: string): Promise<Worktree[]> {
   for (const [index, record] of output.split(separator + separator).entries()) {
     const [location, ...attributes] = record.split(separator);
     if (!location.startsWith('worktree ') || attributes.includes('bare')) continue;
-    const folder = path.normalize(location.slice('worktree '.length));
+    let folder = path.normalize(location.slice('worktree '.length));
+    // Absorbed submodules can report their Git metadata directory as the main
+    // worktree. Resolve its configured checkout before displaying or opening it.
+    if (index === 0) {
+      const checkout = await git(folder, ['rev-parse', '--show-toplevel']).catch(() => undefined);
+      if (checkout) folder = path.normalize(checkout.replace(/\r?\n$/, ''));
+    }
     const branch = attributes.find(field => field.startsWith('branch refs/heads/'));
     const head = attributes.find(field => field.startsWith('HEAD '));
     entries.push({

@@ -8,6 +8,7 @@ import { operate } from '../src/operations';
 import { git, status } from '../src/git';
 import { discard, formerSubmodulePaths, prepareDiscard } from '../src/discard';
 import { moduleParent, openableSubmodule, submodules } from '../src/submodules';
+import { openableWorktree, worktrees } from '../src/worktrees';
 
 function fixture(t: TestContext) {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'hunkmunk-submodules-')));
@@ -24,6 +25,22 @@ function fixture(t: TestContext) {
   }
   return { repository, run };
 }
+
+test('absorbed submodule worktrees resolve to the checkout rather than Git metadata', async t => {
+  const { repository, run } = fixture(t);
+  const parent = repository('parent'), source = repository('source');
+  const child = join(parent, 'modules/child');
+  run(parent, 'submodule', 'add', source, 'modules/child');
+  const entries = await worktrees(child);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].path, child);
+  assert.equal(entries[0].current, true);
+  assert.equal(await openableWorktree(child, child), child);
+  const linked = join(parent, 'linked-child');
+  run(child, 'worktree', 'add', '-qb', 'linked', linked);
+  assert.equal((await worktrees(linked)).find(entry => entry.main)?.path, child);
+  assert.equal(await openableWorktree(linked, child), child);
+});
 
 test('submodule navigation follows registered children and isolates deinitialized worktrees', async t => {
   const { repository, run } = fixture(t);
