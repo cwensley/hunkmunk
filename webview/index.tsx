@@ -707,6 +707,21 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
     setWidth(n);
     remember({ width: n });
   }} />;
+  const commitComposer = (commitReview || (local && !integrating)) && (
+    <CommitComposer
+      review={commitReview && { ...commitReview, submit: (message, description) => respondToCommitReview(message, description),
+        cancel: () => respondToCommitReview('', '', true) }}
+      root={root}
+      head={info?.value?.head ?? null}
+      stagedCount={localEntries?.filter(c => c.group === 'staged').length}
+      hasStagedEdits={status?.value?.some(c => c.group === 'staged') ?? false}
+      amend={amend}
+      onAmendChange={toggleAmend}
+      conflicts={conflicts.length > 0}
+      busy={busy || !status?.value}
+      onCommit={operate}
+    />
+  );
   return (
     <div className="workspace" style={{ '--sidebar-width': sidebarWidth + '%' } as React.CSSProperties}>
       <Sidebar
@@ -994,45 +1009,34 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
             )}
           </div>
           {fileDivider}
-          {local && file?.group === 'conflict' ? <ConflictPane key={file.path} root={root} path={file.path} state={integration?.value}
-            openSubmodule={() => openSubmodule(file.path)}
-            save={async (text, token, workingToken) => {
-              await run('Saving conflict resolution…', 'saveConflictResolution', { root, path: file.path, text, token, workingToken });
-            }}
-            revision={worktreeRevision} busy={busy} resolve={(choice, token) => {
-              void run('Resolving conflict…', 'resolveConflict', { root, path: file.path, choice, token }).catch(() => {});
-            }} open={() => { void rpc('openConflictFile', { root, path: file.path }).catch(error => setFailure(error.message)); }} /> : <Diff
-            root={root} revision={local ? worktreeRevision : revision}
-            key={[root, base, local ? 'local' : tip, file && fileKey(file)].join('|')}
-            change={file}
-            options={diffOptions}
-            setOptions={options => { setDiffOptions(options); remember({ diffOptions: options }); }}
-            showInvisibles={showInvisibles}
-            setShowInvisibles={value => { setShowInvisibles(value); remember({ showInvisibles: value }); }}
-            preview={patch?.value}
-            error={patch?.error}
-          />}
+          <div className="diff-column">
+            {local && file?.group === 'conflict' ? <ConflictPane key={file.path} root={root} path={file.path} state={integration?.value}
+              openSubmodule={() => openSubmodule(file.path)}
+              save={async (text, token, workingToken) => {
+                await run('Saving conflict resolution…', 'saveConflictResolution', { root, path: file.path, text, token, workingToken });
+              }}
+              revision={worktreeRevision} busy={busy} resolve={(choice, token) => {
+                void run('Resolving conflict…', 'resolveConflict', { root, path: file.path, choice, token }).catch(() => {});
+              }} open={() => { void rpc('openConflictFile', { root, path: file.path }).catch(error => setFailure(error.message)); }} /> : <Diff
+              root={root} revision={local ? worktreeRevision : revision}
+              key={[root, base, local ? 'local' : tip, file && fileKey(file)].join('|')}
+              change={file}
+              options={diffOptions}
+              setOptions={options => { setDiffOptions(options); remember({ diffOptions: options }); }}
+              showInvisibles={showInvisibles}
+              setShowInvisibles={value => { setShowInvisibles(value); remember({ showInvisibles: value }); }}
+              preview={patch?.value}
+              error={patch?.error}
+            />}
+            {commitComposer}
+          </div>
           </>}
         </div>
         {!local && <InspectorTabs active={inspector} select={tab => {
           if (pair && tab !== 'Changes') chooseRevisions([pair[1].key]);
           setInspector(tab);
         }} />}
-        {(commitReview || (local && !integrating)) && (
-          <CommitComposer
-            review={commitReview && { ...commitReview, submit: (message, description) => respondToCommitReview(message, description),
-              cancel: () => respondToCommitReview('', '', true) }}
-            root={root}
-            head={info?.value?.head ?? null}
-            stagedCount={localEntries?.filter(c => c.group === 'staged').length}
-            hasStagedEdits={status?.value?.some(c => c.group === 'staged') ?? false}
-            amend={amend}
-            onAmendChange={toggleAmend}
-            conflicts={conflicts.length > 0}
-            busy={busy || !status?.value}
-            onCommit={operate}
-          />
-        )}
+        {!local && inspector !== 'Changes' && commitComposer}
       </main>
       <ActionMenu control={menus} />
     </div>
