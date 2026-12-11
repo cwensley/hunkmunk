@@ -261,7 +261,7 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
     window.addEventListener('message', listener);
     return () => window.removeEventListener('message', listener);
   }, [root]);
-  const [local, setLocalView] = useState(false);
+  const [local, setLocalView] = useState(true);
   const integrating = !!integration?.value;
   useEffect(() => {
     if (integrating) { setRevisionKeys([]); setLocalView(true); setAmend(null); }
