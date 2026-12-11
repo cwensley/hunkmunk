@@ -29,10 +29,12 @@ export function buildBranchTree(info: RepositoryInfo | undefined, pins: Set<stri
   let current: BranchNode | undefined;
   const leading: BranchNode[] = [];
   function tree(names: string[], prefix: string, remotePrefix = '') {
+    const tags = prefix === 'refs/tags/';
+    const sort = tags ? (a: BranchNode, b: BranchNode) => b.rank - a.rank || collator.compare(a.label, b.label) : compare;
     const roots: BranchNode[] = [];
     const folders = new Map<string, BranchNode & { children: BranchNode[] }>();
     for (const name of names) {
-      const rank = ranks.get(prefix + name) ?? -Infinity;
+      const rank = tags ? info?.tagDates?.[name] ?? 0 : ranks.get(prefix + name) ?? -Infinity;
       const searchName = (remotePrefix + name).toLowerCase();
       if (prefix === 'refs/heads/' && (name === info?.branch || pins.has(name))) {
         const node = { name, label: name, rank, searchName };
@@ -57,8 +59,8 @@ export function buildBranchTree(info: RepositoryInfo | undefined, pins: Set<stri
       }
       siblings.push({ name, label, rank, searchName });
     }
-    for (const folder of folders.values()) folder.children.sort(compare);
-    return roots.sort(compare);
+    for (const folder of folders.values()) folder.children.sort(sort);
+    return roots.sort(sort);
   }
   const locals = tree(info?.localBranches ?? [], 'refs/heads/');
   leading.sort(compare);

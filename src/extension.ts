@@ -1,4 +1,4 @@
-import { checkoutTag, deleteReference, referenceForDeletion } from './referenceActions';
+import { addRemote, removeRemote, remoteNameError, createTag, tagNameError, checkoutTag, deleteReference, referenceForDeletion } from './referenceActions';
 import * as vscode from 'vscode';
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
@@ -694,6 +694,39 @@ export function activate(context: vscode.ExtensionContext) {
             await createLocalBranch(root, name, tip);
             refresh();
           } else return null;
+          return;
+        }
+        case 'createTag': {
+          const tip = commitHash(params.tip);
+          const name = await vscode.window.showInputBox({ title: 'New tag',
+            prompt: `Create a local tag at ${tip.slice(0, 10)}`, placeHolder: 'Tag name',
+            validateInput: value => tagNameError(root, value) });
+          if (name === undefined || closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
+          await createTag(root, name, tip);
+          refresh();
+          return;
+        }
+        case 'addRemote': {
+          const name = await vscode.window.showInputBox({ title: 'Add remote', placeHolder: 'Remote name (for example, origin)',
+            validateInput: value => remoteNameError(root, value) });
+          if (name === undefined || closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
+          const url = await vscode.window.showInputBox({ title: `Add remote “${name}”`, prompt: 'Remote URL or repository path',
+            placeHolder: 'https://example.com/owner/repository.git',
+            validateInput: value => !value.trim() || /[\0\r\n]/.test(value) ? 'Enter a remote URL or repository path.' : undefined });
+          if (url === undefined || closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
+          await addRemote(root, name, url.trim());
+          refresh();
+          return;
+        }
+        case 'removeRemote': {
+          if (typeof params.remote !== 'string' || !(await repositoryInfo(root)).remotes.includes(params.remote)) {
+            throw new Error('Choose an existing remote.');
+          }
+          const answer = await vscode.window.showWarningMessage(`Remove remote “${params.remote}”?`,
+            { modal: true, detail: `This removes the remote configuration and its remote-tracking branches from ${root}. Local branches and the remote repository are kept.` }, 'Remove');
+          if (answer !== 'Remove' || closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
+          await removeRemote(root, params.remote);
+          refresh();
           return;
         }
         case 'checkoutTag': {

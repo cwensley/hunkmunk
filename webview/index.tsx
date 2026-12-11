@@ -736,6 +736,10 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
             if (action === 'apply' || action === 'pop') setLocal(true);
           }).catch(() => {});
         }}
+        createTag={tip => { void run('Creating tag…', 'createTag', { root, tip }).catch(() => {}); }}
+        deleteTag={(ref, tip) => { void run('Deleting tag…', 'deleteReference', { root, ref, tip }).catch(() => {}); }}
+        addRemote={() => { void run('Adding remote…', 'addRemote', { root }).catch(() => {}); }}
+        removeRemote={remote => { void run('Removing remote…', 'removeRemote', { root, remote }).catch(() => {}); }}
         createBranch={tip => { void run('Creating branch…', 'createLocalBranch', { root, tip }).catch(() => {}); }}
         integrationItems={integrationItems}
         comparisonItems={comparisonItems}
@@ -900,7 +904,8 @@ function Repo({ root, revision, worktreeRevision, refresh, repositoryLayout, ord
                           tabIndex={c.hash === (focusedCommit ?? selected?.hash) ? 0 : -1}
                           onFocus={() => setFocusedCommit(c.hash)}
                           className={'commit ' + (marked ? 'selected' : '')}
-                          {...menus.bindings(c.hash.slice(0, 8), () => [[{ label: 'Inspect commit', run: () => pickCommit(c) }], comparisonItems(c.hash), integrationItems(c.hash), commitReferenceMenus(c.hash, {
+                          {...menus.bindings(c.hash.slice(0, 8), () => [[{ label: 'Inspect commit', run: () => pickCommit(c) },
+                            { label: 'New tag…', disabled: busy, run: () => { void run('Creating tag…', 'createTag', { root, tip: c.hash }).catch(() => {}); } }], comparisonItems(c.hash), integrationItems(c.hash), commitReferenceMenus(c.hash, {
                             ...actions, comparisonItems, integrationItems,
                             createBranch: tip => { void run('Creating branch…', 'createLocalBranch', { root, tip }).catch(() => {}); },
                             editBranch: (action, branch, tip) => { void run(action === 'rename' ? 'Renaming branch…' : 'Deleting branch…',

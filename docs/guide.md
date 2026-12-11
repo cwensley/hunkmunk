@@ -27,9 +27,11 @@ The commit graph’s **…** menu contains **Date order**, which uses commit dat
 
 Right-click a commit in history to open a separate submenu for each local branch, remote branch, and tag at that commit. Local branch menus offer checkout, rename, delete, sync, comparison, integration, and name copying. Remote branch menus offer tracking checkout, fetch, PR creation, comparison, integration, copying, and deletion from the remote. Remote deletion requires confirmation and refuses if the remote branch changed since the last fetch. Tag menus offer detached checkout, creating a local branch, comparison, copying, and deleting the local tag. Hidden graph tag labels still have menus. Open submenus with the mouse or **Right Arrow**; **Left Arrow** returns to the parent menu.
 
-Expand **Tags** in the history tree to browse lightweight and annotated tags pointing to commits, grouped by slash-separated names. The tree filter also searches tags. Select a tag to reveal its commit, or use its context menu to copy the tag name or commit hash. Tags remain available in the tree when graph tag labels are hidden.
+Expand **Tags** in the history tree to browse lightweight and annotated tags pointing to commits, grouped by slash-separated names. Tags show newest first using the tagger date for annotated tags and the commit date for lightweight tags; folders sort by their newest tag. The tree filter also searches tags. Right-click **Tags** and choose **New tag…** to create a lightweight local tag at HEAD, or right-click a commit in the graph and choose **New tag…** to tag that commit. Select a tag to reveal its commit, or use its context menu to copy its name or commit hash or choose **Delete local tag…**. Deleting a local tag leaves tags on remotes intact. Tags remain available in the tree when graph tag labels are hidden.
 
 Local and remote labels appear at their commit. A local branch and upstream sharing a tip use one label; hover over its cloud for the full upstream name. Different tips have separate labels. The sidebar’s standalone **HEAD** node appears only when detached.
+
+Right-click **Remotes** and choose **Add remote…**, then enter a name and URL or repository path. Use **Fetch** to load its branches. To remove one, right-click its name and choose **Remove remote…**. Confirmation explains that its local configuration and remote-tracking branches are removed; local branches and the remote repository are kept.
 
 ## Push and create a PR
 

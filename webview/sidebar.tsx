@@ -168,7 +168,7 @@ export function Toolbar({
 
 export function Sidebar({
   stashes, newStash, editStash, inspectStash, selectedStash,
-  createBranch,
+  createBranch, createTag, deleteTag, addRemote, removeRemote,
   integrationItems,
   comparisonItems,
   createWorktree,
@@ -205,6 +205,10 @@ export function Sidebar({
   selectedStash?: StashEntry;
   root: string;
   createBranch: (tip: string) => void;
+  createTag: (tip: string) => void;
+  deleteTag: (ref: string, tip: string) => void;
+  addRemote: () => void;
+  removeRemote: (remote: string) => void;
   integrationItems: (target: string, ref?: string) => MenuItem[];
   comparisonItems: (target: string, ref?: string) => MenuItem[];
   createWorktree: () => void;
@@ -542,6 +546,7 @@ export function Sidebar({
         {...menus.bindings(ref, [
           [{ label: 'Show commit in graph', run: () => chooseRevision(ref, false) }],
           comparisonItems(hash, ref),
+          [{ label: 'Delete local tag…', disabled: busy, run: () => deleteTag(ref, hash) }],
           [{ label: 'Copy tag name', run: () => copy(node.name) }, { label: 'Copy commit hash', run: () => copy(hash) }],
         ])}>
         <span aria-hidden="true">◇</span><span>{node.label}</span>
@@ -645,7 +650,7 @@ export function Sidebar({
             {showRemotes && <details className="tree-section" open={nodeOpen('remotes')}>
               <summary
                 {...navigation.row('remotes', 'Remotes', nodeOpen('remotes'))}
-                {...menus.bindings('Remotes', [[fetchAllAction(execute, busy || !info.remotes.length)]])}
+                {...menus.bindings('Remotes', [[{ label: 'Add remote…', disabled: busy, run: addRemote }], [fetchAllAction(execute, busy || !info.remotes.length)]])}
                 onClick={e => toggleNode(e, 'remotes')}
               >Remotes</summary>
               <div className="tree-children">
@@ -673,7 +678,8 @@ export function Sidebar({
                     }, info.upstream ? currentActions.push : currentActions.publish(remote), busy));
                   return (
                     <details key={remote} open={nodeOpen(key)}>
-                      <summary {...navigation.row(key, remote, nodeOpen(key))} {...menus.bindings(remote, [openWebsite, items, [{ label: 'Copy remote name', run: () => copy(remote) }]])}
+                      <summary {...navigation.row(key, remote, nodeOpen(key))} {...menus.bindings(remote, [openWebsite, items, [{ label: 'Copy remote name', run: () => copy(remote) }],
+                        [{ label: 'Remove remote…', disabled: busy, run: () => removeRemote(remote) }]])}
                         onClick={e => toggleNode(e, key)}>
                         <span className="remote-heading">
                           <span className="remote-name" title={remote}>{remote}</span>
@@ -690,7 +696,8 @@ export function Sidebar({
               </div>
             </details>}
             {showTags && <details className="tree-section" open={nodeOpen('tags')}>
-              <summary {...navigation.row('tags', 'Tags', nodeOpen('tags'))} onClick={event => toggleNode(event, 'tags')}>Tags<small> · {Object.keys(info.tags).length}</small></summary>
+              <summary {...navigation.row('tags', 'Tags', nodeOpen('tags'))}
+                {...menus.bindings('Tags', [[{ label: 'New tag…', disabled: busy || !info.head, run: () => { if (info.head) createTag(info.head); } }]])} onClick={event => toggleNode(event, 'tags')}>Tags<small> · {Object.keys(info.tags).length}</small></summary>
               {nodeOpen('tags') && <div className="tree-children">
                 {renderTags(tree.tags)}
                 {!Object.keys(info.tags).length && <p className="empty">No tags</p>}

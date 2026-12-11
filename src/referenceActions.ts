@@ -44,3 +44,43 @@ export function checkoutTag(root: string, ref: string, tip: string, autoStash: b
     await updateCheckoutSubmodules(root, preserved);
   });
 }
+
+export async function tagNameError(root: string, name: string): Promise<string | undefined> {
+  if (!name || name.startsWith('-') || name.includes('\0')) return 'Enter a valid Git tag name.';
+  try { await git(root, ['check-ref-format', 'refs/tags/' + name]); }
+  catch { return 'Enter a valid Git tag name.'; }
+  if ((await git(root, ['tag', '--list', '--', name])).trim()) return 'A tag with this name already exists.';
+}
+
+export function createTag(root: string, name: string, tip: string) {
+  return withRepositoryWrite(root, async () => {
+    const error = await tagNameError(root, name);
+    if (error) throw new Error(error);
+    const commit = (await git(root, ['rev-parse', '--verify', tip + '^{commit}'])).trim();
+    // Suppress automatic signing so this creates a lightweight tag without a message prompt.
+    await git(root, ['-c', 'tag.gpgSign=false', 'tag', '--', name, commit]);
+  });
+}
+
+export async function remoteNameError(root: string, name: string): Promise<string | undefined> {
+  if (!name || name.startsWith('-') || /[\s\0]/.test(name)) return 'Enter a valid remote name.';
+  try { await git(root, ['check-ref-format', 'refs/remotes/' + name + '/branch']); }
+  catch { return 'Enter a valid remote name.'; }
+  if ((await git(root, ['remote'])).split('\n').includes(name)) return 'A remote with this name already exists.';
+}
+
+export function addRemote(root: string, name: string, url: string) {
+  return withRepositoryWrite(root, async () => {
+    const error = await remoteNameError(root, name);
+    if (error) throw new Error(error);
+    if (!url.trim() || /[\0\r\n]/.test(url)) throw new Error('Enter a remote URL or repository path.');
+    await git(root, ['remote', 'add', '--', name, url]);
+  });
+}
+
+export function removeRemote(root: string, name: string) {
+  return withRepositoryWrite(root, async () => {
+    if (!(await git(root, ['remote'])).split('\n').includes(name)) throw new Error('Choose an existing remote.');
+    await git(root, ['remote', 'remove', '--', name]);
+  });
+}

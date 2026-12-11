@@ -132,6 +132,7 @@ export interface RepositoryInfo {
   upstream: string | null;
   branchTips: Record<string, string>;
   tags: Record<string, string>; // Tag name to peeled commit; excludes tags pointing to trees or blobs.
+  tagDates?: Record<string, number>; // Tagger date for annotated tags, commit date for lightweight tags.
   localBranches: string[];
   localUpstreams: Record<string, string>; // Local branch name to fully qualified upstream ref.
   remoteBranches: { remote: string; branch: string }[];
