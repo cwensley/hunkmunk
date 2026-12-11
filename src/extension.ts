@@ -561,7 +561,7 @@ export function activate(context: vscode.ExtensionContext) {
           width: context.workspaceState.get<number>('sidebarWidth', 18),
         } satisfies RepositoryLayout;
         case 'saveLayout': {
-          if (typeof params.unstagedHeight === 'number' && Number.isInteger(params.unstagedHeight) && params.unstagedHeight >= 16 && params.unstagedHeight <= 84) {
+          if (typeof params.unstagedHeight === 'number' && Number.isFinite(params.unstagedHeight) && params.unstagedHeight >= 16 && params.unstagedHeight <= 84) {
             return context.workspaceState.update('unstagedHeight', params.unstagedHeight);
           }
           if (typeof params.branchOrder === 'string' && Object.hasOwn(branchOrders, params.branchOrder)) {
@@ -573,7 +573,7 @@ export function activate(context: vscode.ExtensionContext) {
           if (Array.isArray(params.expanded) && params.expanded.every(node => typeof node === 'string')) {
             return context.workspaceState.update('tree:' + root, params.expanded);
           }
-          if (typeof params.width === 'number' && Number.isInteger(params.width) && params.width >= 12 && params.width <= 50) {
+          if (typeof params.width === 'number' && Number.isFinite(params.width) && params.width >= 12 && params.width <= 50) {
             return context.workspaceState.update('sidebarWidth', params.width);
           }
           throw new Error('Invalid layout preference.');
