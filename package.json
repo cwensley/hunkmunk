@@ -3,7 +3,7 @@
   "displayName": "Hunkmunk",
   "description": "Browse Git history, inspect diffs and stage local changes in one editor.",
   "publisher": "hunkmunk-local",
-  "version": "0.1.4",
+  "version": "0.1.6",
   "private": true,
   "engines": {
     "vscode": "^1.95.0",
