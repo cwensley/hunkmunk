@@ -5,6 +5,14 @@
   "publisher": "CurtisWensley",
   "version": "0.1.6",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cwensley/hunkmunk.git"
+  },
+  "homepage": "https://github.com/cwensley/hunkmunk#readme",
+  "bugs": {
+    "url": "https://github.com/cwensley/hunkmunk/issues"
+  },
   "engines": {
     "vscode": "^1.95.0",
     "node": ">=20.19.0"
@@ -16,6 +24,7 @@
   "main": "./dist/extension.js",
   "icon": "docs/assets/hunkmunk.png",
   "files": [
+    "CHANGELOG.md",
     "dist/extension.js",
     "dist/webview.js",
     "dist/webview.css",
@@ -84,7 +93,7 @@
   },
   "scripts": {
     "build": "npm run typecheck && node scripts/build.mjs",
-    "package:vsix": "npm exec --yes --package=@vscode/vsce@4.1.1 -- vsce package --readme-path EXTENSION.md --no-dependencies --no-rewrite-relative-links --allow-missing-repository --skip-license",
+    "package:vsix": "npm exec --yes --package=@vscode/vsce@4.1.1 -- vsce package --readme-path EXTENSION.md --no-dependencies --no-rewrite-relative-links --skip-license",
     "watch": "node scripts/build.mjs --watch",
     "typecheck": "tsc --noEmit",
     "demo": "node scripts/demo.mjs",

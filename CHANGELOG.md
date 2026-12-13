@@ -1,0 +1,24 @@
+# Changelog
+
+## 0.1.6
+
+### New and improved
+
+- Search history inline without leaving the commit graph. Search within the current history scope by full or partial SHA, author name or email, or commit subject and body. Open the search bar with the search icon or **⌘F / Ctrl+F** while focused in the graph, navigate matches with **↑/↓**, **Shift+Enter / Enter**, or **Shift+F3 / F3**, and close it with **Esc**. Matching commits are marked, and search continues into older history as needed.
+- Open the current checkout’s GitHub pull request from **Open in → View PR #… on GitHub**, including fork branches checked out with `gh pr checkout`. Requires GitHub CLI (`gh`) to be installed and signed in.
+- Push and pull branches that track a contributor’s repository URL directly, without adding a named remote. Ahead/behind counts, force push, and PR creation remain unavailable without a local tracking ref.
+- Set, change, or remove a local branch’s tracking reference from its sidebar or graph reference menu. Changing or removing tracking also clears any branch-specific push remote left over from the previous fork.
+
+### Fixes
+
+- Fixed duplicate repository entries and missed refreshes on Windows when Git and VS Code report different path casing or separators.
+- Fixed submodule worktree navigation opening Git metadata instead of the checkout folder.
+- Refresh now clears stale operation and repository selection errors.
+- Fixed false warnings about unpublished historical submodule commits when pushing to a repository URL. Required submodule commits, including nested modules, are still checked.
+- Corrected the extension publisher ID to `CurtisWensley` for Marketplace publishing.
+
+## 0.1.5
+
+First official release, with an interactive commit graph, revision comparisons, text and image diffs, staging and commits, merge conflict resolution, branch and remote management, stashes, worktrees, and submodules.
+
+See the [usage guide](https://github.com/cwensley/hunkmunk/blob/main/docs/guide.md) for workflows and operation details.

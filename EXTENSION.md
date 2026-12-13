@@ -36,4 +36,4 @@ Requires **VS Code 1.95+**, **Git 2.28+**, and a trusted workspace.
 
 Double-click a branch to check it out, or a changed file to stage or unstage it. Right-click items for available actions. **⌘-click / Ctrl-click** a second commit or branch to compare it with your first selection.
 
-[Usage guide](docs/guide.md)
+[Usage guide](https://github.com/cwensley/hunkmunk/blob/main/docs/guide.md)
