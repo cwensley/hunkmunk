@@ -68,6 +68,8 @@ export type Methods = {
   saveLayout: [Root & LayoutChange, void];
   operate: [Root & { op: Operation }, void];
   branchPullRequest: [Root & { branch: string; remote?: string; push?: boolean; remoteBranch?: boolean }, void];
+  currentPullRequest: [Root & { branch: string; upstream: string | null }, import('../src/currentPullRequest').CurrentPullRequest | null];
+  openCurrentPullRequest: [Root & import('../src/currentPullRequest').CurrentPullRequest, void];
   selectedBranchAction: [Root & { action: BatchBranchAction; branches: SelectedBranch[] }, { pins?: string[]; error?: string } | null];
   createTag: [Root & { tip: string }, void | null];
   addRemote: [Root, void | null];

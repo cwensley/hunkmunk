@@ -37,6 +37,8 @@ Right-click **Remotes** and choose **Add remote…**, then enter a name and URL 
 
 The toolbar’s **Open in** menu lists each remote website, plus **Terminal** to open a VS Code terminal in the repository folder and **Finder** (macOS), **Explorer** (Windows), or **File Manager** (Linux) to reveal that folder. Website entries open the remote repository’s home page using its fetch URL. GitLab, Bitbucket, and Azure Repos remotes show their provider’s name instead. Each remote’s context menu also offers its website.
 
+When GitHub CLI (`gh`) is installed and signed in, **Open in → View PR #… on GitHub** opens the PR associated with the current checkout, including fork branches checked out with `gh pr checkout`. The link updates when you switch branches or refresh. It is omitted when no matching PR is available.
+
 Right-click a local branch and choose **Push and create PR…**, or **Publish to <remote> and create PR…** for a branch without an upstream. After a successful push, Hunkmunk opens the PR form in your browser with the remote branch selected. Finish choosing the target branch and submitting the PR there. These actions are also in the toolbar’s **Push** menu.
 
 Before pushing or publishing, Hunkmunk checks whether the branch references unpublished submodule commits, including nested modules. If any need pushing, **Yes — push submodules first** is selected by default. Press Enter to push them through their own branches and upstreams before the parent, choose **No — push this branch only** to skip them, or press Esc to cancel. A failed submodule push stops the parent push. Submodules without an unambiguous local branch or push destination need to be configured before retrying.

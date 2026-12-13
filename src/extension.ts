@@ -19,6 +19,7 @@ import { applyBranchSelection } from './branchSelection';
 import { createStash, editStash, listStashes } from './stashes';
 import { pickCommit } from './commitPicker';
 import { canonicalRepositoryPath } from './repositoryPaths';
+import { lookupCurrentPullRequest, openCurrentPullRequest } from './currentPullRequest';
 import { commitDetails, snapshotEntries, snapshotPaths, snapshotPreview } from './commitInspector';
 import { discard, formerSubmodulePaths, prepareDiscard } from './discard';
 import { cleanRepository, prepareClean, type CleanMode } from './clean';
@@ -623,6 +624,15 @@ export function activate(context: vscode.ExtensionContext) {
         }
         case 'info': return repositoryInfo(root);
         case 'remoteWebsites': return remoteWebsites(root);
+        case 'currentPullRequest': {
+          if (typeof params.branch !== 'string') throw new Error('Choose a local branch.');
+          return await lookupCurrentPullRequest(root, params.branch) ?? null;
+        }
+        case 'openCurrentPullRequest': {
+          if (typeof params.branch !== 'string' || typeof params.url !== 'string' || typeof params.number !== 'number') throw new Error('Choose a pull request.');
+          return openCurrentPullRequest(root, { branch: params.branch, number: params.number, url: params.url },
+            async url => !closed && allowed.has(root) && vscode.workspace.isTrusted && await vscode.env.openExternal(vscode.Uri.parse(url)));
+        }
         case 'remoteBranchActions': return remoteBranchActions(root);
         case 'openTerminal': {
           if (!closed) vscode.window.createTerminal({ name: 'Hunkmunk · ' + path.basename(root), cwd: root }).show();

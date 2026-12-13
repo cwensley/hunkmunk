@@ -354,6 +354,9 @@ function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repos
     if (savedMergeSetup?.value !== undefined) rememberMergeSetup(savedMergeSetup.value ?? undefined);
   }, [savedMergeSetup?.value]);
   const remoteWebsites = useQuery('remoteWebsites', { root }, revision);
+  const [prRevision, setPrRevision] = useState(0);
+  const currentPR = useQuery('currentPullRequest', info?.value?.branch && info.value.head
+    ? { root, branch: info.value.branch, upstream: info.value.upstream } : null, refreshRequest + prRevision);
   const remoteActions = useQuery('remoteBranchActions', { root }, revision);
   const branchStatus = useQuery('localBranchStatus', info?.value?.localBranches.length ? { root, head: info.value.head } : null, revision);
   const branchStates = useMemo(() => describeBranches(info?.value, branchStatus?.value), [info?.value, branchStatus?.value]);
@@ -576,6 +579,10 @@ function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repos
   const actions = {
     info: info?.value,
     remoteWebsites: remoteWebsites?.value,
+    currentPR: currentPR?.value,
+    openCurrentPR: () => {
+      if (currentPR?.value) void rpc('openCurrentPullRequest', { root, ...currentPR.value }).catch(error => setFailure(error.message));
+    },
     remoteActions: remoteActions?.value,
     branchStates,
     openRemote: (remote: string) => {
@@ -777,7 +784,7 @@ function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repos
         }
       }}/>
       <main>
-        <Toolbar {...actions} root={root} refresh={refresh} newStash={local ? newStash : undefined}
+        <Toolbar {...actions} root={root} refresh={() => { setPrRevision(n => n + 1); refresh(); }} newStash={local ? newStash : undefined}
           openTerminal={() => { void rpc('openTerminal', { root }).catch(error => setFailure(error.message)); }}
           revealRepository={() => { void rpc('revealRepository', { root }).catch(error => setFailure(error.message)); }}
           fileManagerLabel={document.body.dataset.platform === 'darwin' ? 'Finder' : document.body.dataset.platform === 'win32' ? 'Explorer' : 'File Manager'}

@@ -18,6 +18,7 @@ runInNewContext(bundled.outputFiles[0].text, {
   document: { body: { dataset: {} } }, window: { addEventListener: () => {}, clearTimeout: () => {}, setTimeout: () => 0 },
 });
 const Sidebar = loaded.exports.Sidebar as React.ComponentType<any>;
+const Toolbar = loaded.exports.Toolbar;
 const info: RepositoryInfo = { head: 'same-tip', branch: 'main', upstream: null, localBranches: ['main', 'feature/a', 'feature/b'],
   branchTips: { 'refs/heads/main': 'same-tip', 'refs/heads/feature/a': 'same-tip', 'refs/heads/feature/b': 'same-tip' },
   localUpstreams: {}, remoteBranches: [], remotes: [], tags: {} };
@@ -80,4 +81,31 @@ test('tag and remote menus expose creation and removal and disable changes while
   const empty = render([], [], { info: { ...info, head: null } }).context;
   assert.equal(item(empty, 'Tags', 'New tag…').disabled, true);
   assert.equal(item(empty, 'Remotes', 'Add remote…').disabled, false);
+});
+
+test('Open in includes a view-PR action only for the current checkout and opens the existing PR', () => {
+  let viewed = 0;
+  const noop = () => {};
+  const currentPR = { branch: 'main', number: 42, url: 'https://github.com/base/project/pull/42' };
+  const items = (pr: typeof currentPR | undefined, current: RepositoryInfo = info) => {
+    let groups: MenuItem[][] = [];
+    const toolbar = Toolbar({ info: current, root: '/repo', busy: false, branchStates: new Map(),
+      currentPR: pr, openCurrentPR: () => { viewed++; },
+      menus: { bindings: () => ({}), show: (_target: unknown, title: string, menu: MenuItem[][]) => {
+        assert.equal(title, 'Open in'); groups = menu;
+      } },
+      execute: noop, pullRequest: noop, openRemote: noop, copy: noop, refresh: noop, clean: noop,
+      openTerminal: noop, revealRepository: noop, fileManagerLabel: 'Finder' });
+    const buttons = React.Children.toArray(toolbar.props.children) as React.ReactElement<any>[];
+    const open = buttons.find(button => button.type === 'button' && React.Children.toArray(button.props.children)[0] === 'Open in')!;
+    open.props.onClick({ currentTarget: {} });
+    return groups.flat();
+  };
+  const action = items(currentPR).find(item => item.label === 'View PR #42 on GitHub')!;
+  assert.ok(action);
+  action.run();
+  assert.equal(viewed, 1);
+  assert.equal(items(undefined).some(item => item.label.startsWith('View PR')), false);
+  assert.equal(items({ ...currentPR, branch: 'other' }).some(item => item.label.startsWith('View PR')), false);
+  assert.equal(items(currentPR, { ...info, branch: null }).some(item => item.label.startsWith('View PR')), false);
 });

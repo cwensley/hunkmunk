@@ -13,6 +13,7 @@ import { submoduleActions, type OpenSubmodule } from './submoduleActions';
 import type { RemoteBranchActions, RemoteWebsite } from '../src/types';
 import { revisionSelection } from './revisionSelection';
 import { useTreeNavigation, visibleTreeRows } from './treeNavigation';
+import type { CurrentPullRequest } from '../src/currentPullRequest';
 
 export type Actions = {
   info?: RepositoryInfo;
@@ -24,6 +25,8 @@ export type Actions = {
   remoteActions?: Record<string, RemoteBranchActions>;
   branchStates: Map<string, BranchStatus>;
   openRemote: (remote: string) => void;
+  currentPR?: CurrentPullRequest | null;
+  openCurrentPR?: () => void;
   copy: (text: string) => void;
 };
 
@@ -52,6 +55,8 @@ export function Toolbar({
   remoteActions,
   branchStates,
   openRemote,
+  currentPR,
+  openCurrentPR,
   copy,
   root,
   refresh,
@@ -80,6 +85,8 @@ export function Toolbar({
   const websiteItems: MenuItem[] = websites.map(([remote, website]) => ({
     label: `${remote} — Open on ${website.provider}`, run: () => openRemote(remote),
   }));
+  const prLinks: MenuItem[] = currentPR && currentPR.branch === branch && openCurrentPR
+    ? [{ label: `View PR #${currentPR.number} on GitHub`, run: openCurrentPR }] : [];
   const localItems: MenuItem[] = [
     { label: 'Terminal', run: openTerminal },
     { label: fileManagerLabel, run: revealRepository },
@@ -109,6 +116,7 @@ export function Toolbar({
     : remotes.map(remote => available({ label: `Publish to ${remote} and create PR…`,
       run: () => pullRequest(branch, remote, true) }, permission.publishAndCreatePullRequest(remote), busy)) : [];
   const context = [
+    prLinks,
     websiteItems,
     localItems,
     [...primaryFetch, pullItem, ...pushItems],
@@ -150,7 +158,7 @@ export function Toolbar({
     >
       <strong title={branch || 'Detached HEAD'}>{info ? branch || 'Detached HEAD' : 'Repository'}</strong>
       {info?.upstream && <span title="Tracking branch">{info.upstream}</span>}
-      {button('Open in', [websiteItems, localItems])}
+      {button('Open in', [prLinks, websiteItems, localItems])}
       {newStash && button(newStash.label, [[newStash]])}
       {button('Fetch', [primaryFetch, otherFetches])}
       {button('Pull', [[pullItem]])}
