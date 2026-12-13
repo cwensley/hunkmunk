@@ -8,12 +8,20 @@ Explore Git history, review diffs, and commit changes in one VS Code editor tab.
 - **Search and compare:** find commits by SHA, author, or message; select two commits or branches to compare their snapshots.
 - **Inspect any revision:** read file diffs, full commit details, and the complete file tree, including unchanged files.
 
+![Commit history with branches, merges, tags, and a selected file diff](https://raw.githubusercontent.com/cwensley/hunkmunk/main/docs/assets/screenshots/history.png)
+
 ## Review and commit changes
 
 - Stage or unstage files individually, in selections, or all at once.
 - Review staged and unstaged diffs, discard edits with confirmation, and write commit messages with optional descriptions.
 - Amend the last commit while reviewing the replacement commit’s full diff.
 - Resolve merge and rebase conflicts, then complete, continue, skip, or abort the operation as appropriate.
+
+![Local changes with staged and unstaged files, a code diff, and a commit message](https://raw.githubusercontent.com/cwensley/hunkmunk/main/docs/assets/screenshots/local-changes.png)
+
+Select two commits or branches to review everything that changed between them.
+
+![Comparison of main and a feature branch with changed files and a code diff](https://raw.githubusercontent.com/cwensley/hunkmunk/main/docs/assets/screenshots/branch-comparison.png)
 
 ## Manage branches and working copies
 

@@ -4,6 +4,20 @@
 
 A VS Code extension for browsing Git history, reviewing diffs, staging changes, and managing branches, stashes, worktrees, and submodules. Built with TypeScript, React, and the Git CLI.
 
+## Screenshots
+
+Browse branches and merges while inspecting a commit’s changed files and diff.
+
+![Commit history with branches, merges, tags, and a selected file diff](docs/assets/screenshots/history.png)
+
+Review staged and unstaged changes, then compose your next commit.
+
+![Local changes with staged and unstaged files, a code diff, and a commit message](docs/assets/screenshots/local-changes.png)
+
+Select two branches to compare their snapshots.
+
+![Comparison of main and a feature branch with changed files and a code diff](docs/assets/screenshots/branch-comparison.png)
+
 ## Run locally
 
 Requires **VS Code 1.95+**, **Git 2.28+**, and **Node.js 20.19+**. Use **Node.js 22+** for VSIX packaging.
