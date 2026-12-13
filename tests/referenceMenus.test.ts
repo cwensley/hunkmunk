@@ -28,10 +28,13 @@ test('each ref at the commit has an independent submenu including paired upstrea
   assert.equal(action('Local branch: occupied', 'Delete branch…').disabled, true);
   action('Local branch: feature', 'Check out').run();
   action('Local branch: feature', 'Rename branch…').run();
+  action('Local branch: feature', 'Set tracking reference…').run();
+  action('Local branch: main', 'Change tracking reference…').run();
   action('Remote branch: team/origin/feature/topic', 'Delete remote branch…').run();
   action('Remote branch: team/origin/feature/topic', 'Copy branch name').run();
   action('Tag: v1', 'Check out tag (detached HEAD)').run();
   assert.deepEqual(ctx.calls, [[{ kind: 'checkout', branch: 'feature' }], ['rename', 'feature', 'tip'],
+    ['tracking', 'feature', 'tip'], ['tracking', 'main', 'tip'],
     ['refs/remotes/team/origin/feature/topic', 'tip'], ['team/origin/feature/topic'], ['refs/tags/v1', 'tip']]);
 });
 

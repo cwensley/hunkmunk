@@ -37,6 +37,7 @@ export function localBranchActions(info: RepositoryInfo | undefined, branch: str
     (!snapshot.upstreamTip || snapshot.upstreamTip === info?.branchTips[upstream]) &&
     (snapshot.upstreamState !== 'missing' || !info?.branchTips[upstream]) ? snapshot : undefined;
   const remote = info && upstreamRemote(info, upstream);
+  const direct = branch && info?.directUpstreams && Object.hasOwn(info.directUpstreams, branch) ? info.directUpstreams[branch] : undefined;
   const unpublished = deny('Publish this branch before using an upstream action.');
   const noCommit = deny(branch ? 'Commit on this branch before publishing it.' : 'Select a local branch first.');
   const checking = deny('Checking branch sync state…');
@@ -59,11 +60,19 @@ export function localBranchActions(info: RepositoryInfo | undefined, branch: str
     }
   }
   if (branch !== info?.branch) pull = deny('Check out this branch before pulling.');
+  if (tip && direct) {
+    // There is no local tracking ref for comparison. Let a normal Git push
+    // check ancestry on the server; never infer a lease or "up to date" state.
+    push = allow;
+    pull = branch === info?.branch ? allow : deny('Check out this branch before pulling.');
+    forcePush = deny('A local tracking ref is required before force pushing.');
+  }
   const createPullRequest = info && remote
-    ? prPermission(info, remote, upstream, info.branchTips[upstream], remotes, websites) : unpublished;
+    ? prPermission(info, remote, upstream, info.branchTips[upstream], remotes, websites)
+    : direct ? deny('PR creation requires a remote with a local tracking ref.') : unpublished;
   const pushAndCreatePullRequest = !push.enabled ? push : info && remote
-    ? prPermission(info, remote, upstream, tip || undefined, remotes, websites) : unpublished;
-  const publish = (destination: string): ActionPermission => !tip ? noCommit : upstream ? deny('This branch already has an upstream.')
+    ? prPermission(info, remote, upstream, tip || undefined, remotes, websites) : createPullRequest;
+  const publish = (destination: string): ActionPermission => !tip ? noCommit : upstream || direct ? deny('This branch already has an upstream.')
     : !info?.remotes.includes(destination) ? deny('Select a configured remote.') : allow;
   const publishAndCreatePullRequest = (destination: string): ActionPermission => {
     const publication = publish(destination);

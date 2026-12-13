@@ -126,6 +126,12 @@ export interface RemoteWebsite {
   provider: 'GitHub' | 'GitLab' | 'Bitbucket' | 'Azure Repos';
 }
 
+export interface DirectUpstream {
+  remote: string;
+  remoteRef: string;
+  pushRemote?: string;
+}
+
 export interface RepositoryInfo {
   head: string | null;
   branch: string | null;
@@ -135,6 +141,7 @@ export interface RepositoryInfo {
   tagDates?: Record<string, number>; // Tagger date for annotated tags, commit date for lightweight tags.
   localBranches: string[];
   localUpstreams: Record<string, string>; // Local branch name to fully qualified upstream ref.
+  directUpstreams?: Record<string, DirectUpstream>; // Configured upstreams without local tracking refs (e.g. gh pr checkout).
   remoteBranches: { remote: string; branch: string }[];
   remotes: string[];
 }

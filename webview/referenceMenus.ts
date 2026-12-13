@@ -1,7 +1,7 @@
 import type { Operation, RepositoryInfo, RemoteBranchActions, RemoteWebsite } from '../src/types';
 import type { BranchStatus } from './branchStatus';
 import { localBranchActions, remotePullRequestAction, type ActionPermission } from './branchActions';
-import { branchDestination, pullLabel, pushLabel } from './branchMenuLabels';
+import { branchDestination, branchUpstreamLabel, pullLabel, pushLabel } from './branchMenuLabels';
 import type { MenuItem } from './menu';
 
 type Context = {
@@ -9,7 +9,7 @@ type Context = {
   remoteActions?: Record<string, RemoteBranchActions>; remoteWebsites?: Record<string, RemoteWebsite>;
   execute: (op: Operation) => void; copy: (text: string) => void;
   pullRequest: (branch: string, remote?: string, push?: boolean, remoteBranch?: boolean) => void;
-  editBranch: (action: 'rename' | 'delete', branch: string, tip: string) => void;
+  editBranch: (action: 'rename' | 'delete' | 'tracking', branch: string, tip: string) => void;
   deleteReference: (ref: string, tip: string) => void; checkoutTag: (ref: string, tip: string) => void;
   createBranch: (tip: string) => void;
   comparisonItems: (tip: string, ref: string) => MenuItem[];
@@ -31,15 +31,16 @@ export function commitReferenceMenus(tip: string, context: Context): MenuItem[] 
   });
   function sync(branch: string): MenuItem[] {
     const permission = localBranchActions(info, branch, branchStates.get('refs/heads/' + branch)?.snapshot, context.remoteActions, context.remoteWebsites);
-    const upstream = info!.localUpstreams[branch];
+    const upstream = branchUpstreamLabel(info, branch);
+    const pushUpstream = branchUpstreamLabel(info, branch, true);
     if (!upstream) return info!.remotes.map(remote => available({ label: 'Publish to ' + remote,
       run: () => execute({ kind: 'push', branch, remote }) }, permission.publish(remote)));
     return [
       ...(branch === info!.branch ? [available({ label: pullLabel(branch, upstream, info!.remotes, true),
         run: () => execute({ kind: 'pull', branch }) }, permission.pull)] : []),
-      available({ label: pushLabel('Push', branch, upstream, info!.remotes, true),
+      available({ label: pushLabel('Push', branch, pushUpstream ?? upstream, info!.remotes, true),
         run: () => execute({ kind: 'push', branch }) }, permission.push),
-      ...(permission.forcePush.enabled ? [available({ label: pushLabel('Force push', branch, upstream, info!.remotes, true),
+      ...(permission.forcePush.enabled ? [available({ label: pushLabel('Force push', branch, pushUpstream ?? upstream, info!.remotes, true),
         run: () => execute({ kind: 'push', branch, force: true }) }, permission.forcePush)] : []),
       available({ label: 'Create PR…', run: () => context.pullRequest(branch) }, permission.createPullRequest),
     ];
@@ -56,7 +57,9 @@ export function commitReferenceMenus(tip: string, context: Context): MenuItem[] 
     add('Local branch: ' + branch, [
       [checkout(branch)], sync(branch), context.comparisonItems(tip, ref), context.integrationItems(tip, ref),
       [{ label: 'New branch from here…', disabled: busy, run: () => context.createBranch(tip) }], inspect(ref, branch),
-      [{ label: 'Rename branch…', disabled: busy, run: () => context.editBranch('rename', branch, tip) },
+      [{ label: branchUpstreamLabel(info, branch) ? 'Change tracking reference…' : 'Set tracking reference…',
+          disabled: busy, run: () => context.editBranch('tracking', branch, tip) },
+        { label: 'Rename branch…', disabled: busy, run: () => context.editBranch('rename', branch, tip) },
         { label: 'Delete branch…', disabled: busy || branch === info.branch || branchStates.get(ref)?.kind === 'occupied',
           run: () => context.editBranch('delete', branch, tip) }],
     ]);

@@ -14,6 +14,8 @@ import { snapshotEntries, snapshotPreview } from '../src/commitInspector';
 import { searchCommits } from '../src/commitSearch';
 import { graphBranchLabels, graphTagLabels } from '../webview/graphRefs';
 import { localBranchActions } from '../webview/branchActions';
+import { branchUpstreamLabel } from '../webview/branchMenuLabels';
+import { commitReferenceMenus } from '../webview/referenceMenus';
 import { buildBranchTree } from '../webview/branchTree';
 import { historyPageRequest, mergeHistoryPage } from '../webview/historyPages';
 import { canSelectMergedBranch, describeBranches } from '../webview/branchStatus';
@@ -38,6 +40,135 @@ function setup(t: TestContext) {
   const write = (name: string, value: string) => writeFileSync(join(root, name), value);
   return { dir, git, root, bare, identity, write };
 }
+
+test('gh-style direct fork upstreams push and pull the PR branch without publishing to a named remote', async t => {
+  const { dir, git, root, bare, write } = setup(t);
+  write('file', 'base\n');
+  git(root, 'add', '.');
+  git(root, 'commit', '-qm', 'Base');
+  const base = git(root, 'rev-parse', 'HEAD');
+  git(root, 'push', '-q', 'origin', 'HEAD:review/topic', 'HEAD:untouched');
+  git(root, 'switch', '-qc', 'local/pr.checkout');
+  const fork = 'file://' + bare;
+  git(root, 'config', 'branch.local/pr.checkout.remote', fork);
+  git(root, 'config', 'branch.local/pr.checkout.pushRemote', fork);
+  git(root, 'config', 'branch.local/pr.checkout.merge', 'refs/heads/review/topic');
+  const info = await repositoryInfo(root);
+  assert.deepEqual(info.directUpstreams?.['local/pr.checkout'], { remote: fork, pushRemote: fork, remoteRef: 'refs/heads/review/topic' });
+  assert.equal(info.localUpstreams['local/pr.checkout'], undefined);
+  assert.equal(info.upstream, fork + '/review/topic');
+  assert.equal(branchUpstreamLabel(info, 'local/pr.checkout', true), fork + '/review/topic');
+  const actions = localBranchActions(info, info.branch, undefined, undefined, undefined);
+  assert.equal(actions.push.enabled, true);
+  assert.equal(actions.pull.enabled, true);
+  assert.equal(actions.forcePush.enabled, false);
+  assert.equal(actions.publish('origin').enabled, false);
+  assert.equal(actions.publishAndCreatePullRequest('origin').enabled, false);
+  const calls: unknown[] = [];
+  const noop = () => {};
+  const menu = commitReferenceMenus(base, { info, busy: false, branchStates: new Map(),
+    execute: op => { calls.push(op); }, copy: noop, pullRequest: noop, editBranch: noop, deleteReference: noop,
+    checkoutTag: noop, createBranch: noop, comparisonItems: () => [], integrationItems: () => [] })
+    .find(item => item.label === 'Local branch: local/pr.checkout')!.children!.flat();
+  assert.equal(menu.some(item => item.label.startsWith('Publish')), false);
+  const push = menu.find(item => item.label === 'Push to ' + fork + '/review/topic')!;
+  assert.equal(push.disabled, false);
+  push.run();
+  assert.deepEqual(calls, [{ kind: 'push', branch: 'local/pr.checkout' }]);
+
+  write('file', 'PR update\n');
+  git(root, 'commit', '-qam', 'PR update');
+  const tip = git(root, 'rev-parse', 'HEAD');
+  await operate(root, { kind: 'push' });
+  assert.equal(git(bare, 'rev-parse', 'refs/heads/review/topic'), tip);
+  assert.equal(git(bare, 'rev-parse', 'refs/heads/untouched'), base);
+  assert.equal(git(root, 'config', 'branch.local/pr.checkout.remote'), fork);
+  assert.equal(git(root, 'config', 'branch.local/pr.checkout.merge'), 'refs/heads/review/topic');
+  assert.equal(git(root, 'remote'), 'origin');
+  // Pull fetches directly from the URL even though there is no tracking ref.
+  git(root, 'reset', '--hard', base);
+  await operate(root, { kind: 'pull' });
+  assert.equal(git(root, 'rev-parse', 'HEAD'), tip);
+  await assert.rejects(operate(root, { kind: 'push', remote: 'origin' }), /different upstream/);
+  await assert.rejects(operate(root, { kind: 'push', force: true }), /Fetch the upstream/);
+  // A normal rejected push must never rewrite the contributor's history.
+  git(root, 'reset', '--hard', base);
+  write('file', 'diverged\n');
+  git(root, 'commit', '-qam', 'Diverged');
+  await assert.rejects(operate(root, { kind: 'push' }));
+  assert.equal(git(bare, 'rev-parse', 'refs/heads/review/topic'), tip);
+  // Pushing a non-current local branch still uses that branch's own config.
+  git(root, 'reset', '--hard', tip);
+  git(root, 'switch', 'main');
+  await operate(root, { kind: 'push', branch: 'local/pr.checkout' });
+  const other = await repositoryInfo(root);
+  assert.equal(localBranchActions(other, 'local/pr.checkout', undefined, undefined, undefined).pull.enabled, false);
+  // The remote alone is sufficient; an explicit pushRemote takes precedence.
+  git(root, 'config', '--unset', 'branch.local/pr.checkout.pushRemote');
+  git(root, 'switch', 'local/pr.checkout');
+  write('file', 'another update\n');
+  git(root, 'commit', '-qam', 'Another update');
+  await operate(root, { kind: 'push' });
+  const nextTip = git(root, 'rev-parse', 'HEAD');
+  assert.equal(git(bare, 'rev-parse', 'refs/heads/review/topic'), nextTip);
+  const pushBare = join(dir, 'push.git');
+  git(dir, 'init', '-q', '--bare', pushBare);
+  git(root, 'config', 'branch.local/pr.checkout.pushRemote', 'file://' + pushBare);
+  write('file', 'push remote update\n');
+  git(root, 'commit', '-qam', 'Push remote update');
+  await operate(root, { kind: 'push' });
+  assert.equal(git(pushBare, 'rev-parse', 'refs/heads/review/topic'), git(root, 'rev-parse', 'HEAD'));
+  assert.equal(git(bare, 'rev-parse', 'refs/heads/review/topic'), nextTip);
+  assert.equal(branchUpstreamLabel(await repositoryInfo(root), 'local/pr.checkout', true), 'file://' + pushBare + '/review/topic');
+});
+
+test('tracking references can be added, changed and removed without switching branches or changing commits', async t => {
+  const { git, root, bare } = setup(t);
+  git(root, 'commit', '--allow-empty', '-qm', 'Initial');
+  const tip = git(root, 'rev-parse', 'HEAD');
+  git(root, 'push', '-q', 'origin', 'HEAD:main', 'HEAD:feature/topic');
+  git(root, 'branch', 'local/topic');
+  const edit = (upstream: string | null, expectedTip = tip) => editLocalBranch(root, 'local/topic', expectedTip, { kind: 'tracking', upstream });
+  await edit('refs/remotes/origin/feature/topic');
+  assert.equal((await repositoryInfo(root)).localUpstreams['local/topic'], 'refs/remotes/origin/feature/topic');
+  assert.equal(git(root, 'config', 'branch.local/topic.merge'), 'refs/heads/feature/topic');
+  // Remote names and branch names may both contain slashes.
+  git(root, 'remote', 'add', 'team/review', bare);
+  git(root, 'fetch', '-q', 'team/review');
+  await edit('refs/remotes/team/review/main');
+  assert.equal(git(root, 'config', 'branch.local/topic.remote'), 'team/review');
+  assert.equal((await repositoryInfo(root)).localUpstreams['local/topic'], 'refs/remotes/team/review/main');
+  await assert.rejects(edit('refs/heads/local/topic'), /Choose an existing/);
+  await assert.rejects(edit('refs/remotes/origin/missing'), /Choose an existing/);
+  await assert.rejects(edit('HEAD'), /Choose an existing/);
+  await edit('refs/heads/main');
+  assert.equal(git(root, 'config', 'branch.local/topic.remote'), '.');
+  assert.equal((await repositoryInfo(root)).localUpstreams['local/topic'], 'refs/heads/main');
+  await edit(null);
+  assert.equal((await repositoryInfo(root)).localUpstreams['local/topic'], undefined);
+  // Replace a direct PR upstream, including its explicit push destination.
+  const configureFork = () => {
+    git(root, 'config', 'branch.local/topic.remote', 'file://' + bare);
+    git(root, 'config', 'branch.local/topic.merge', 'refs/heads/feature/topic');
+    git(root, 'config', 'branch.local/topic.pushRemote', 'file://' + bare);
+  };
+  configureFork();
+  await edit('refs/remotes/origin/main');
+  assert.equal((await repositoryInfo(root)).directUpstreams?.['local/topic'], undefined);
+  assert.equal(git(root, 'config', 'branch.local/topic.remote'), 'origin');
+  assert.throws(() => git(root, 'config', '--get', 'branch.local/topic.pushRemote'));
+  configureFork();
+  await edit(null);
+  assert.equal((await repositoryInfo(root)).directUpstreams?.['local/topic'], undefined);
+  assert.throws(() => git(root, 'config', '--get', 'branch.local/topic.remote'));
+  assert.throws(() => git(root, 'config', '--get', 'branch.local/topic.pushRemote'));
+  // Stale UI selections cannot change a branch after its tip has moved.
+  git(root, 'commit', '--allow-empty', '-qm', 'Another commit');
+  git(root, 'branch', '-f', 'local/topic', 'HEAD');
+  await assert.rejects(edit('refs/remotes/origin/main'), /branch tip changed/);
+  assert.equal(git(root, 'branch', '--show-current'), 'main');
+  assert.equal(git(root, 'rev-parse', 'local/topic'), git(root, 'rev-parse', 'HEAD'));
+});
 
 test('force push rewrites only the selected upstream and rejects remote changes since fetch', async t => {
   const { dir, git, root, bare, identity, write } = setup(t);

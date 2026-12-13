@@ -767,6 +767,26 @@ export function activate(context: vscode.ExtensionContext) {
             });
             if (newName === undefined || newName === branch) return null;
             edit = { kind: 'rename', newName };
+          } else if (params.action === 'tracking') {
+            const info = await repositoryInfo(root);
+            if (info.branchTips['refs/heads/' + branch] !== tip) throw new Error('The branch tip changed. Review it and try again.');
+            const current = Object.hasOwn(info.localUpstreams, branch) ? info.localUpstreams[branch] : undefined;
+            const direct = info.directUpstreams?.[branch];
+            const choices: { label: string; description: string; upstream: string | null }[] = [
+              ...info.remoteBranches.map(({ remote, branch: name }) => ({ label: `${remote}/${name}`, description: 'Remote branch', upstream: `refs/remotes/${remote}/${name}` })),
+              ...info.localBranches.filter(name => name !== branch).map(name => ({ label: name, description: 'Local branch', upstream: `refs/heads/${name}` })),
+            ];
+            for (const choice of choices) if (choice.upstream === current) choice.description += ' · Current tracking branch';
+            choices.sort((a, b) => a.upstream === current ? -1 : b.upstream === current ? 1 : 0);
+            if (current || direct) choices.push({ label: 'Remove tracking reference', description: 'Leave this branch without an upstream', upstream: null });
+            const picked = await vscode.window.showQuickPick(choices, {
+              title: `Tracking reference for ${branch}`,
+              placeHolder: current ? `Current: ${current.replace(/^refs\/(heads|remotes)\//, '')}`
+                : direct ? `Current: ${direct.remote} · ${direct.remoteRef.slice('refs/heads/'.length)}` : 'Choose a branch to track (fetch to update remote branches)',
+              matchOnDescription: true,
+            });
+            if (!picked || picked.upstream === current) return null;
+            edit = { kind: 'tracking', upstream: picked.upstream };
           } else if (params.action === 'delete') {
             const status = await branchDeletionStatus(root, branch, tip);
             const target = unmergedDeleteTarget(status);
@@ -787,7 +807,7 @@ export function activate(context: vscode.ExtensionContext) {
           await editLocalBranch(root, branch, tip, edit);
           const key = 'pinnedBranches:' + root;
           const pins = new Set(context.workspaceState.get<string[]>(key, []));
-          if (pins.delete(branch)) {
+          if (edit.kind !== 'tracking' && pins.delete(branch)) {
             if (edit.kind === 'rename') pins.add(edit.newName);
             await context.workspaceState.update(key, [...pins]);
           }

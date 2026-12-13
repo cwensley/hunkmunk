@@ -1,7 +1,7 @@
 import { StatusMessage } from './statusMessages';
 import React, { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { branchOrders, type BatchBranchAction, type BranchOrder, type Operation, type RepositoryInfo, type SelectedBranch, type LayoutChange, type RepositoryLayout, type StashAction, type StashEntry, type Submodule } from '../src/types';
-import { branchDestination, pushLabel, pullLabel } from './branchMenuLabels';
+import { branchDestination, branchUpstreamLabel, pushLabel, pullLabel } from './branchMenuLabels';
 import { localBranchActions, remotePullRequestAction, type ActionPermission } from './branchActions';
 import { buildBranchTree, type BranchNode } from './branchTree';
 import { filterPageSize, filterSidebar, indexStashes, indexSubmodules, indexWorktrees, stashTreeLabel } from './sidebarFilter';
@@ -66,7 +66,8 @@ export function Toolbar({
 }) {
   const remotes = info?.remotes ?? [];
   const branch = info?.branch;
-  const upstream = branch ? info?.localUpstreams[branch] ?? info?.upstream : info?.upstream;
+  const upstream = branch ? branchUpstreamLabel(info, branch) ?? info?.upstream : info?.upstream;
+  const pushUpstream = branch ? branchUpstreamLabel(info, branch, true) ?? upstream : upstream;
   const permission = localBranchActions(info, branch, branch ? branchStates.get('refs/heads/' + branch)?.snapshot : undefined, remoteActions, remoteWebsites);
   const remoteFetches: MenuItem[] = remotes.map((remote) => ({
     label: 'Fetch ' + remote,
@@ -90,11 +91,11 @@ export function Toolbar({
   const pushItems: MenuItem[] = !branch ? [] : info?.upstream
     ? [
         available({
-          label: pushLabel('Push', branch ?? '', upstream ?? info.upstream, remotes),
+          label: pushLabel('Push', branch ?? '', pushUpstream ?? info.upstream, remotes),
           run: () => branch && execute({ kind: 'push', branch }),
         }, permission.push, busy),
         ...(permission.forcePush.enabled ? [available({
-          label: pushLabel('Force push', branch ?? '', upstream ?? info.upstream, remotes),
+          label: pushLabel('Force push', branch ?? '', pushUpstream ?? info.upstream, remotes),
           run: () => branch && execute({ kind: 'push', branch, force: true }),
         }, permission.forcePush, busy)] : []),
       ]
@@ -221,7 +222,7 @@ export function Sidebar({
   error?: string;
   initialLayout: RepositoryLayout;
   saveLayout: (change: LayoutChange) => void;
-  editBranch: (action: 'rename' | 'delete', branch: string, tip: string) => Promise<string[] | null>;
+  editBranch: (action: 'rename' | 'delete' | 'tracking', branch: string, tip: string) => Promise<string[] | null>;
   applySelection: (action: BatchBranchAction, branches: SelectedBranch[]) => Promise<string[] | undefined>;
   selectedCommit?: string | null;
   selectedRevisions: ReadonlySet<string>;
@@ -445,8 +446,8 @@ export function Sidebar({
         return tracksCurrent ? [sync, pr, integrate, switches, inspect] : [switches, integrate, sync, pr, inspect];
       }
 
-      const upstream = info && Object.hasOwn(info.localUpstreams, branch)
-        ? info.localUpstreams[branch].replace(/^refs\/(remotes|heads)\//, '') : null;
+      const upstream = branchUpstreamLabel(info, branch);
+      const pushUpstream = branchUpstreamLabel(info, branch, true);
       const snapshot = state?.snapshot;
       if (snapshot?.sync === 'fastForward') {
         const target = { name: branch, tip: snapshot.tip, upstream: snapshot.upstream };
@@ -454,11 +455,11 @@ export function Sidebar({
           run: () => { void applySelection('fastForward', [target]).catch(() => {}); } });
       }
       if (upstream) {
-        if (current) sync.push(available({ label: pullLabel(branch, info!.localUpstreams[branch], info?.remotes ?? [], true),
+        if (current) sync.push(available({ label: pullLabel(branch, upstream, info?.remotes ?? [], true),
           run: () => execute({ kind: 'pull', branch }) }, permission.pull, busy));
-        sync.push(available({ label: pushLabel('Push', branch, info!.localUpstreams[branch], info?.remotes ?? [], true),
+        sync.push(available({ label: pushLabel('Push', branch, pushUpstream ?? upstream, info?.remotes ?? [], true),
           run: () => execute({ kind: 'push', branch }) }, permission.push, busy));
-        if (permission.forcePush.enabled) sync.push(available({ label: pushLabel('Force push', branch, info!.localUpstreams[branch], info?.remotes ?? [], true),
+        if (permission.forcePush.enabled) sync.push(available({ label: pushLabel('Force push', branch, pushUpstream ?? upstream, info?.remotes ?? [], true),
           run: () => execute({ kind: 'push', branch, force: true }) }, permission.forcePush, busy));
         sync.push(available({ label: 'Push and create PR…', run: () => pullRequest(branch, undefined, true) }, permission.pushAndCreatePullRequest, busy),
           available({ label: 'Create PR…', run: () => pullRequest(branch) }, permission.createPullRequest, busy));
@@ -470,7 +471,7 @@ export function Sidebar({
             run: () => pullRequest(branch, destination, true) }, permission.publishAndCreatePullRequest(destination), busy));
         }
       }
-      const edit = (action: 'rename' | 'delete') => {
+      const edit = (action: 'rename' | 'delete' | 'tracking') => {
         void editBranch(action, branch, hash).then(updated => {
           if (updated) setPins(new Set(updated));
         }).catch(() => {}); // The repository view displays Git errors.
@@ -480,6 +481,7 @@ export function Sidebar({
         integrate,
         inspect,
         [{ label: pinned ? 'Unpin branch' : 'Pin branch', disabled: busy, run: () => togglePin(branch) },
+          { label: upstream ? 'Change tracking reference…' : 'Set tracking reference…', run: () => edit('tracking'), disabled: busy },
           { label: 'Rename branch…', run: () => edit('rename'), disabled: busy }],
         [{ label: 'Delete branch…', run: () => edit('delete'), disabled: busy || current || state?.kind === 'occupied' }],
       ];

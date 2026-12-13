@@ -75,7 +75,7 @@ export type Methods = {
   createLocalBranch: [Root & { tip: string }, void];
   checkoutTag: [Root & { ref: string; tip: string }, void];
   deleteReference: [Root & { ref: string; tip: string }, void | null];
-  editLocalBranch: [Root & { action: 'rename' | 'delete'; branch: string; tip: string }, string[] | null];
+  editLocalBranch: [Root & { action: 'rename' | 'delete' | 'tracking'; branch: string; tip: string }, string[] | null];
   copy: [Root & { text: string }, void];
   files: [Root & { hash: string; base?: string; stash?: boolean }, Change[]];
   diffPreview: [Root & { change: Change; hash?: string; base?: string; untrackedParent?: string; options?: DiffOptions }, DiffPreview];

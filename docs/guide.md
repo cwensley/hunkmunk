@@ -43,6 +43,8 @@ Before pushing or publishing, Hunkmunk checks whether the branch references unpu
 
 Toolbar, branch, and remote menus use fetched branch state to disable inapplicable actions; hover a disabled action for its reason. **Push** requires unpublished local commits and no upstream commits to integrate. **Pull** stays available for a checked-out branch with a commit and configured upstream, regardless of cached ahead/behind counts or missing tracking refs: it fetches first, then attempts a fast-forward. If the fetched histories diverge, Git reports that a merge or rebase is needed. Explicit **Force push** remains available when needed and still requires its warning confirmation. Publishing requires a local commit and no existing upstream.
 
+Branches checked out with `gh pr checkout` can track a contributor’s repository URL directly. Hunkmunk recognizes this configuration and offers **Push** to the PR’s source branch instead of publishing to another remote. **Pull** also uses that upstream. Without a local tracking ref, Git checks whether a normal push can proceed; ahead/behind counts, force push, and PR creation are unavailable.
+
 PR actions require a supported push destination and commits outside its known default branch. Default branches and fully merged tips do not offer an active PR action. **Push and create PR** also requires a valid normal push. **Create PR** can still be useful when a local checkout is behind: it opens the already-published remote branch, which may have changes ready for review.
 
 **Create PR…** opens the form without pushing for a local branch with an upstream or a remote branch. Links use the remote’s push URL and support GitHub, GitLab (including hosts named `gitlab.*`), Bitbucket Cloud, and Azure Repos. Unsupported remotes report an error before pushing. A remote with multiple push URLs needs a separate remote for the intended PR destination.
@@ -121,6 +123,8 @@ Hover over a local branch in the tree or graph for its merge status. Hunkmunk ch
 | ? | Merge status pending or unavailable. |
 
 ### Rename, delete, and batch actions
+
+Right-click a local branch in the sidebar or its graph reference menu and choose **Set tracking reference…** or **Change tracking reference…**. Select a fetched remote branch or another local branch to track. The picker also offers **Remove tracking reference** for branches with an upstream, including direct fork URLs created by `gh pr checkout`. Changing or removing tracking clears the branch’s explicit push remote so it cannot keep pointing to the previous fork.
 
 **Rename branch…** preserves the upstream and pin. **Delete branch…** asks for confirmation; an unmerged branch’s prompt names the merge target and warns about losing unique commits. **Force Delete Branch** proceeds despite that warning.
 

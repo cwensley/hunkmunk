@@ -1,3 +1,5 @@
+import type { RepositoryInfo } from '../src/types';
+
 // Remote names and branch names can both contain slashes. Use the configured
 // remote names rather than splitting the displayed upstream at its first slash.
 export function branchDestination(branch: string, upstream: string, remotes: string[]) {
@@ -16,4 +18,10 @@ export function pushLabel(action: 'Push' | 'Force push', branch: string, upstrea
 export function pullLabel(branch: string, upstream: string, remotes: string[], branchContext = false) {
   const destination = branchDestination(branch, upstream, remotes);
   return branchContext ? `Pull from ${destination}` : `Pull ${branch} from ${destination}`;
+}
+
+export function branchUpstreamLabel(info: RepositoryInfo | undefined, branch: string, push = false): string | undefined {
+  const direct = info?.directUpstreams && Object.hasOwn(info.directUpstreams, branch) ? info.directUpstreams[branch] : undefined;
+  return direct ? `${push ? direct.pushRemote ?? direct.remote : direct.remote}/${direct.remoteRef.slice('refs/heads/'.length)}`
+    : info && Object.hasOwn(info.localUpstreams, branch) ? info.localUpstreams[branch] : undefined;
 }

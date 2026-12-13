@@ -755,7 +755,7 @@ function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repos
         error={info?.error}
         initialLayout={repositoryLayout}
         saveLayout={saveLayout}
-        editBranch={(action, branch, tip) => run(action === 'rename' ? 'Renaming branch…' : 'Deleting branch…', 'editLocalBranch', { root, action, branch, tip })}
+        editBranch={(action, branch, tip) => run(action === 'rename' ? 'Renaming branch…' : action === 'tracking' ? 'Updating tracking reference…' : 'Deleting branch…', 'editLocalBranch', { root, action, branch, tip })}
         applySelection={async (action, branches) => {
           const labels = { fastForward: 'Fast-forwarding branches…', push: 'Pushing branches…', delete: 'Deleting branches…' };
           const result = await run(labels[action], 'selectedBranchAction', { root, action, branches });
@@ -909,7 +909,7 @@ function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repos
                             { label: 'New tag…', disabled: busy, run: () => { void run('Creating tag…', 'createTag', { root, tip: c.hash }).catch(() => {}); } }], comparisonItems(c.hash), integrationItems(c.hash), commitReferenceMenus(c.hash, {
                             ...actions, comparisonItems, integrationItems,
                             createBranch: tip => { void run('Creating branch…', 'createLocalBranch', { root, tip }).catch(() => {}); },
-                            editBranch: (action, branch, tip) => { void run(action === 'rename' ? 'Renaming branch…' : 'Deleting branch…',
+                            editBranch: (action, branch, tip) => { void run(action === 'rename' ? 'Renaming branch…' : action === 'tracking' ? 'Updating tracking reference…' : 'Deleting branch…',
                               'editLocalBranch', { root, action, branch, tip }).catch(() => {}); },
                             deleteReference: (ref, tip) => { void run('Deleting reference…', 'deleteReference', { root, ref, tip }).catch(() => {}); },
                             checkoutTag: (ref, tip) => { void run('Checking out tag…', 'checkoutTag', { root, ref, tip }).catch(() => {}); },

@@ -103,6 +103,56 @@ test('a published child still prompts for an unpublished nested module', async t
   assert.equal(f.git(f.nestedRemote, 'rev-parse', 'main'), f.git(f.nested, 'rev-parse', 'main'));
 });
 
+test('direct URL pushes do not prompt for already published submodule commits', async t => {
+  const f = fixture(t);
+  f.git(f.nested, 'push', '--recurse-submodules=no', 'origin', 'main');
+  f.git(f.child, 'push', '--recurse-submodules=no', 'origin', 'main');
+  const remote = 'file://' + f.parentRemote;
+  f.git(f.root, 'config', 'branch.main.remote', remote);
+  f.git(f.root, 'config', 'branch.main.pushRemote', remote);
+  await operate(f.root, { kind: 'push' }, false, undefined,
+    async () => assert.fail('Published submodules must not prompt on a direct URL push.'));
+  assert.equal(f.git(f.parentRemote, 'rev-parse', 'main'), f.git(f.root, 'rev-parse', 'main'));
+});
+
+test('a direct URL push ignores historical submodule commits already in the parent remote', async t => {
+  const f = fixture(t);
+  // An older parent commit referenced an unavailable child commit, then
+  // restored the published gitlink. Both commits are already on the remote.
+  f.git(f.root, 'push', '--recurse-submodules=no', 'origin', 'main');
+  f.git(f.root, 'update-index', '--cacheinfo', '160000', f.childBefore, 'child module');
+  f.git(f.root, 'commit', '-qm', 'Restore published submodule');
+  f.git(f.root, 'push', '--recurse-submodules=no', 'origin', 'main');
+  f.git(f.root, 'commit', '--allow-empty', '-qm', 'Documentation only');
+  const remote = 'file://' + f.parentRemote;
+  f.git(f.root, 'config', 'branch.main.remote', remote);
+  f.git(f.root, 'config', 'branch.main.pushRemote', remote);
+  await operate(f.root, { kind: 'push' }, false, undefined,
+    async () => assert.fail('Historical submodule commits must not prompt again.'));
+  assert.equal(f.git(f.parentRemote, 'rev-parse', 'main'), f.git(f.root, 'rev-parse', 'main'));
+  f.git(f.root, 'commit', '--allow-empty', '-qm', 'Another documentation update');
+  // A caller without a confirmation callback must also be able to push.
+  await operate(f.root, { kind: 'push' });
+  assert.equal(f.git(f.parentRemote, 'rev-parse', 'main'), f.git(f.root, 'rev-parse', 'main'));
+});
+
+test('direct URL pushes still prompt for required unpublished submodules and publish them first', async t => {
+  const f = fixture(t);
+  const remote = 'file://' + f.parentRemote;
+  f.git(f.root, 'config', 'branch.main.remote', remote);
+  let prompts = 0;
+  await operate(f.root, { kind: 'push' }, false, undefined, async details => {
+    prompts++;
+    assert.deepEqual(details.paths, ['child module/nested module', 'child module']);
+    assert.equal(f.git(f.parentRemote, 'rev-parse', 'main'), f.parentBefore);
+    return 'push';
+  });
+  assert.equal(prompts, 1);
+  assert.equal(f.git(f.parentRemote, 'rev-parse', 'main'), f.git(f.root, 'rev-parse', 'main'));
+  assert.equal(f.git(f.childRemote, 'rev-parse', 'main'), f.git(f.child, 'rev-parse', 'main'));
+  assert.equal(f.git(f.nestedRemote, 'rev-parse', 'main'), f.git(f.nested, 'rev-parse', 'main'));
+});
+
 test('bulk branch pushes offer the same submodule check', async t => {
   const f = fixture(t);
   let prompts = 0;

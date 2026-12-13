@@ -1,22 +1,25 @@
 import { branchNameError, git, withRepositoryWrite } from './git';
 import { withAutoStash } from './autoStash';
-import { modifiedSubmodules, openableSubmodule, updateCheckoutSubmodules, withPreservedSubmoduleIndex } from './submodules';
+import { modifiedSubmodules, updateCheckoutSubmodules, withPreservedSubmoduleIndex } from './submodules';
 import { pendingSubmodulePushes } from './submodulePush';
 import { remoteRepository } from './remoteWebsites';
+import { directBranchUpstreams } from './branchTracking';
 import type { LocalBranchStatus, Operation, RemoteBranchActions, RepositoryInfo, SelectedBranch } from './types';
 
 interface Tracking {
   remote: string;
   remoteRef: string;
+  pushRemote?: string;
 }
 
 async function readRefs(root: string): Promise<{ info: RepositoryInfo; upstreams: Map<string, Tracking> }> {
-  const [branchText, remoteText, refText, tagText] = await Promise.all([
+  const [branchText, remoteText, refText, tagText, configured] = await Promise.all([
     git(root, ['branch', '--show-current']),
     git(root, ['remote']),
     git(root, ['for-each-ref', '--sort=refname', '--format=%(refname)%00%(symref)%00%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(objectname)',
       'refs/heads/', 'refs/remotes/']),
     git(root, ['for-each-ref', '--sort=refname', '--format=%(refname:strip=2)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)%00%(creatordate:unix)', 'refs/tags/']),
+    directBranchUpstreams(root),
   ]);
   const branch = branchText.trimEnd() || null;
   const remotes = remoteText.split('\n').filter(Boolean);
@@ -43,6 +46,11 @@ async function readRefs(root: string): Promise<{ info: RepositoryInfo; upstreams
         upstreams.set(local, { remote, remoteRef });
         info.localUpstreams[local] = upstream;
         if (local === branch) info.upstream = upstream.replace(/^refs\/(remotes|heads)\//, '');
+      } else if (configured.has(local)) {
+        const direct = configured.get(local)!;
+        upstreams.set(local, direct);
+        (info.directUpstreams ??= Object.create(null))[local] = direct;
+        if (local === branch) info.upstream = direct.remote + '/' + direct.remoteRef.slice('refs/heads/'.length);
       }
     } else if (!symbolic) {
       const ref = name.slice('refs/remotes/'.length);
@@ -197,24 +205,22 @@ async function pushRef(root: string, remote: string, source: string, destination
       ...(lease ? [`--force-with-lease=${destination}:${lease}`] : []),
       ...(publish ? ['--set-upstream'] : []), '--', remote, `${source}:${destination}`], undefined, 120_000);
   let recurse: 'check' | 'no' = 'check';
-  let missingPaths: string[] = [];
   const tip = (await git(root, ['rev-parse', '--verify', source + '^{commit}'])).trim();
   try {
-    // Check the direct submodules referenced by outgoing history without
-    // publishing anything. The tree walk below also checks nested gitlinks.
+    // Validate the push without publishing anything. With a URL destination,
+    // Git can scan old parent history and flag historical submodule commits
+    // even when the gitlinks we are sending are already published.
     await push('check', true);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const missing = /The following submodule paths contain changes that can\r?\nnot be found on any remote:\r?\n([\s\S]*?)\r?\n\r?\nPlease try/.exec(message);
-    if (!missing || !confirmSubmodulePush) throw error;
-    missingPaths = missing[1].split(/\r?\n/).map(line => line.replace(/^  /, '')).filter(Boolean);
+    if (!missing) throw error;
+    // The recorded gitlink walk below verifies the required commits (including
+    // nested modules). Use that result for the prompt and the final push so
+    // Git's historical warning cannot add spurious paths or abort it again.
+    recurse = 'no';
   }
   const modules = await pendingSubmodulePushes(root, tip);
-  for (const name of missingPaths) {
-    if (!modules.some(module => module.path === name)) {
-      modules.push({ path: name, root: await openableSubmodule(root, name) });
-    }
-  }
   if (modules.length) {
     if (!confirmSubmodulePush) throw new SubmodulePushError('Submodule commits must be pushed before pushing this branch.');
     const choice = await confirmSubmodulePush({ paths: modules.map(module => module.path), remote, destination });
@@ -284,13 +290,30 @@ export function createLocalBranch(root: string, name: string, tip: string): Prom
   });
 }
 
-export type BranchEdit = { kind: 'rename'; newName: string } | { kind: 'delete'; force?: boolean; confirmedRemoteDefault?: string };
+export type BranchEdit = { kind: 'rename'; newName: string } | { kind: 'delete'; force?: boolean; confirmedRemoteDefault?: string }
+  | { kind: 'tracking'; upstream: string | null };
 
 export function editLocalBranch(root: string, branch: string, tip: string, edit: BranchEdit): Promise<void> {
   return withRepositoryWrite(root, async () => {
     const currentTip = await git(root, ['show-ref', '--verify', '--hash', 'refs/heads/' + branch]);
     if (currentTip.trim() !== tip) throw new Error('The branch tip changed. Review it and try again.');
-    if (edit.kind === 'delete') {
+    if (edit.kind === 'tracking') {
+      if (edit.upstream === null) {
+        await git(root, ['branch', '--unset-upstream', '--', branch]);
+      } else {
+        const info = await repositoryInfo(root);
+        if (edit.upstream === 'refs/heads/' + branch || !Object.hasOwn(info.branchTips, edit.upstream) ||
+            (!edit.upstream.startsWith('refs/heads/') && !info.remoteBranches.some(({ remote, branch }) =>
+              edit.upstream === `refs/remotes/${remote}/${branch}`))) throw new Error('Choose an existing local or remote tracking branch.');
+        await git(root, ['branch', '--set-upstream-to=' + edit.upstream, '--', branch]);
+      }
+      // gh pr checkout may pin pushes to the old fork URL. Let the newly
+      // selected upstream determine pushes in Git as well as Hunkmunk.
+      const key = `branch.${branch}.pushRemote`;
+      if ((await git(root, ['config', '--local', '--get-all', key]).catch(() => '')).trim()) {
+        await git(root, ['config', '--local', '--unset-all', key]);
+      }
+    } else if (edit.kind === 'delete') {
       if (edit.force && edit.confirmedRemoteDefault) {
         const status = await branchDeletionStatus(root, branch, tip);
         if (status.mergedIntoRemoteDefault !== edit.confirmedRemoteDefault) {
@@ -375,7 +398,9 @@ export function operate(root: string, op: Operation, autoStash = false, confirmF
     const source = `refs/heads/${selected}`;
     if (!tracking && !op.remote) throw new Error('This branch has no upstream. Select a remote to publish it.');
     if (tracking && op.remote && tracking.remote !== op.remote) throw new Error('This branch already has a different upstream.');
-    const remote = knownRemote(info, op.remote ?? tracking!.remote);
+    const remote = info.directUpstreams?.[selected]
+      ? tracking!.pushRemote ?? tracking!.remote
+      : knownRemote(info, op.remote ?? tracking!.remote);
     const destination = tracking?.remoteRef ?? source;
     if (!destination.startsWith('refs/heads/')) throw new Error('Select an upstream branch before pushing.');
     let rejected = false;
@@ -391,7 +416,8 @@ export function operate(root: string, op: Operation, autoStash = false, confirmF
       }
     }
     if (!tracking) throw new Error('Force push requires an upstream. Publish the branch first.');
-    const lease = (await git(root, ['show-ref', '--verify', '--hash', info.localUpstreams[selected]]).catch(() => '')).trim();
+    const upstreamRef = info.localUpstreams[selected];
+    const lease = upstreamRef ? (await git(root, ['show-ref', '--verify', '--hash', upstreamRef]).catch(() => '')).trim() : '';
     if (!lease) throw new Error('Fetch the upstream branch before force pushing.');
     if (!confirmForcePush) throw new Error('Force push requires confirmation.');
     if (!await confirmForcePush({ branch: selected, remote, destination, rejected })) return null;
