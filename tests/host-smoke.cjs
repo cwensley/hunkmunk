@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const vscode = require('vscode');
 
 exports.run = async () => {
-  const extension = vscode.extensions.getExtension('hunkmunk-local.hunkmunk');
+  const extension = vscode.extensions.getExtension('CurtisWensley.hunkmunk');
   assert.ok(extension, 'Hunkmunk was discovered by the extension host');
   assert.equal(vscode.workspace.workspaceFolders?.[0]?.name, '.hunkmunk-demo');
   await vscode.commands.executeCommand('hunkmunk.openRepository');

@@ -2,7 +2,7 @@
   "name": "hunkmunk",
   "displayName": "Hunkmunk",
   "description": "Browse Git history, inspect diffs and stage local changes in one editor.",
-  "publisher": "hunkmunk-local",
+  "publisher": "CurtisWensley",
   "version": "0.1.6",
   "private": true,
   "engines": {
