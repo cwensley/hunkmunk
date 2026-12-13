@@ -18,6 +18,7 @@ import { conflictVersions, integrationState, resumeMerge, startMerge, resolveCon
 import { applyBranchSelection } from './branchSelection';
 import { createStash, editStash, listStashes } from './stashes';
 import { pickCommit } from './commitPicker';
+import { canonicalRepositoryPath } from './repositoryPaths';
 import { commitDetails, snapshotEntries, snapshotPaths, snapshotPreview } from './commitInspector';
 import { discard, formerSubmodulePaths, prepareDiscard } from './discard';
 import { cleanRepository, prepareClean, type CleanMode } from './clean';
@@ -244,7 +245,7 @@ export function activate(context: vscode.ExtensionContext) {
         if (moduleRoot) {
           allowed.clear();
           let ancestor = moduleRoot;
-          while (!roots.includes(ancestor)) {
+          while (!canonicalRepositoryPath(roots, ancestor)) {
             if (!roots.some(root => isInside(root, ancestor))) throw new Error('This submodule is outside the open repositories.');
             const parent = await moduleParent(ancestor);
             if (!parent || !isInside(parent, ancestor)) throw new Error('This submodule is no longer registered.');
@@ -253,7 +254,7 @@ export function activate(context: vscode.ExtensionContext) {
           roots = [moduleRoot];
         }
         allowed = new Set(roots);
-        return { roots, preferred: moduleRoot ?? context.workspaceState.get<string>('selectedRepository'),
+        return { roots, preferred: canonicalRepositoryPath(roots, moduleRoot ?? context.workspaceState.get<string>('selectedRepository')),
           historyOrder: historyOrder(context.workspaceState.get('historyOrder')) };
       }
       const root = params.root;
