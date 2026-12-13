@@ -5,7 +5,7 @@
 ## History and comparisons
 
 - Select a commit, then a file in **Changes** to inspect its diff. Scroll down to load older commits. Selecting an old branch reveals its tip; scroll up to load newer history without losing your place. **Back to latest** jumps straight to newest history.
-- **Find commit…** searches across branches by full/partial SHA, author name/email, or subject/body text. Select a result to reveal it; **Search for more matches…** continues beyond the first 50 results.
+- Click the **search icon** above the commit list (or press **⌘F / Ctrl+F** while focused in the graph) to find full/partial SHAs, author names/emails, or subject/body text in the current history scope. The list stays visible and matching commits are marked. Use **↑/↓** in the search bar, **Shift+Enter / Enter**, or **Shift+F3 / F3** to move to the previous/next match. Search continues into older history as needed; **Esc** closes the bar.
 - Select a branch, tag, or commit, then **⌘-click** (macOS) or **Ctrl-click** (Windows/Linux) another to compare snapshots. The first selection is the base; the second is the target. Select one revision to return to its own changes.
 - Branch, tag, and graph context menus offer **Compare with current branch** and **Compare with…**; local branches with tracking also offer **Compare with upstream**. The chosen base appears on the left of **base → target**. Use **Swap sides** to reverse the diff or **Clear comparison** to inspect the target alone.
 

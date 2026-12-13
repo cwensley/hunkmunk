@@ -17,7 +17,7 @@ import { remoteWebsite, remoteWebsites } from './remoteWebsites';
 import { conflictVersions, integrationState, resumeMerge, startMerge, resolveConflict, saveConflictResolution, resumeRebase, startRebase } from './rebase';
 import { applyBranchSelection } from './branchSelection';
 import { createStash, editStash, listStashes } from './stashes';
-import { pickCommit } from './commitPicker';
+import { searchCommitPage } from './commitSearch';
 import { canonicalRepositoryPath } from './repositoryPaths';
 import { lookupCurrentPullRequest, openCurrentPullRequest } from './currentPullRequest';
 import { commitDetails, snapshotEntries, snapshotPaths, snapshotPreview } from './commitInspector';
@@ -206,7 +206,7 @@ export function activate(context: vscode.ExtensionContext) {
     view.webview.options = options;
     const webview = view.webview;
     let closed = false;
-    const panelClosed = new AbortController();
+    const commitSearches = new Map<string, AbortController>();
     const commitMessages = new CommitMessageRequests();
     let allowed = new Set<string>();
     let observation = 0;
@@ -601,7 +601,20 @@ export function activate(context: vscode.ExtensionContext) {
           if (!validPath(params.path)) throw new Error('Select a commit file.');
           return snapshotPreview(root, commitHash(params.hash), params.path);
         }
-        case 'findCommit': return pickCommit(root, panelClosed.signal);
+        case 'findCommits': {
+          if (typeof params.term !== 'string' || params.term.length > 4096) throw new Error('Enter a commit search query.');
+          if (params.offset !== undefined && typeof params.offset !== 'number') throw new Error('Invalid commit search offset.');
+          commitSearches.get(root)?.abort();
+          const controller = new AbortController();
+          commitSearches.set(root, controller);
+          try {
+            return await searchCommitPage(root, params.term, controller.signal, {
+              order: historyOrder(params.order), scope: historyScopeValue(params.scope), offset: params.offset,
+            });
+          } finally {
+            if (commitSearches.get(root) === controller) commitSearches.delete(root);
+          }
+        }
         case 'comparisonRef': {
           const info = await repositoryInfo(root);
           const refs = { ...info.branchTips, ...Object.fromEntries(Object.entries(info.tags).map(([name, hash]) => ['refs/tags/' + name, hash])) };
@@ -913,7 +926,7 @@ export function activate(context: vscode.ExtensionContext) {
     });
     view.onDidDispose(() => {
       closed = true;
-      panelClosed.abort();
+      for (const search of commitSearches.values()) search.abort();
       commitMessages.dispose();
       if (panels.get(moduleRoot) === view) panels.delete(moduleRoot);
       listener.dispose();

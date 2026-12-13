@@ -14,6 +14,7 @@ import { graphBranchLabels, graphTagLabels, GraphRefs } from './graphRefs';
 import { describeBranches } from './branchStatus';
 import { historyLimit, useHistory } from './history';
 import { historyScrollTop } from './historyPages';
+import { CommitSearchBar, SearchIcon, useCommitSearch } from './commitSearch';
 import { preferences, remember, rpc, useQuery, useRepositoryLoading, type Methods } from './rpc';
 import { Sidebar, Toolbar } from './sidebar';
 import { submoduleActions, type OpenSubmodule } from './submoduleActions';
@@ -374,6 +375,15 @@ function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repos
   const scopeRefs = scopeMode === 'all' ? undefined : scopeMode === 'selected' ? scopedBranches
     : info?.value?.head ? [info.value.branch ? 'refs/heads/' + info.value.branch : 'HEAD'] : [];
   const selectedBranchRefs = revisionKeys.filter(key => /^refs\/(heads|remotes)\//.test(key));
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const searchInput = useRef<HTMLInputElement>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const commitSearch = useCommitSearch(root, !local && searchOpen ? searchTerm : '', order, scopeRefs, revision);
+  useEffect(() => {
+    if (searchOpen && !local) { searchInput.current?.focus(); searchInput.current?.select(); }
+  }, [searchOpen, local]);
+  function closeCommitSearch() { setSearchOpen(false); searchButton.current?.focus(); }
   const { history, loadMore, loadNewer } = useHistory(root, historyTarget, order, revision, scopeRefs);
   const recent = useQuery('recentHistory', scopeMode === 'all' && !history && !historyTarget ? { root } : null, 0);
   const preview = scopeMode === 'all' && !history && !!recent?.value?.length && !historyTarget;
@@ -672,6 +682,9 @@ function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repos
     setFocusedCommit(commit.hash);
   }
   function reveal(oid: string) { chooseRevisions([oid]); }
+  useEffect(() => {
+    if (commitSearch.activeHash) reveal(commitSearch.activeHash);
+  }, [commitSearch.activeHash]);
   const detail =
     selected &&
     selected.hash.slice(0, 8) +
@@ -819,55 +832,73 @@ function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repos
         <StatusMessage message={failure} dismiss={() => setFailure('')} />
         {!local && (
           <>
-            <section className="history" style={{ height: height + '%' }}>
+            <section className="history" style={{ height: height + '%' }} onKeyDown={event => {
+              if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'f') {
+                event.preventDefault(); event.stopPropagation(); setSearchOpen(true);
+                searchInput.current?.focus(); searchInput.current?.select();
+              } else if (event.key === 'F3' && searchOpen) {
+                event.preventDefault(); event.stopPropagation(); commitSearch.move(event.shiftKey ? -1 : 1);
+              } else if (event.key === 'Escape' && searchOpen) {
+                event.preventDefault(); event.stopPropagation(); closeCommitSearch();
+              }
+            }}>
               <div className="graph-head">
                 <div className="graph-controls">
-                  <strong>Commit graph</strong>
-                  <select className="history-scope" aria-label="History scope" value={scopeMode}
-                    title={scopeRefs?.join('\n') ?? 'Commits from all branches, tags, and stashes'}
-                    onChange={event => changeScope(event.target.value as 'all' | 'current' | 'selected')}>
-                    <option value="all">All history</option>
-                    <option value="current">Current branch</option>
-                    <option value="selected" disabled={!selectedBranchRefs.length && scopeMode !== 'selected'}>Selected branches</option>
-                  </select>
-                  {scopeMode === 'selected' && <button className="bulk" disabled={!selectedBranchRefs.length || JSON.stringify(selectedBranchRefs) === JSON.stringify(scopedBranches)}
-                    onClick={() => changeScope('selected')}>Use selected branches</button>}
-                  <button className="bulk" onClick={() => {
-                    void rpc('findCommit', { root }).then(match => { if (match) reveal(match); })
-                      .catch(error => setFailure(error.message));
-                  }}>Find commit…</button>
-                  <button className="bulk" aria-label="Commit graph options" title="Commit graph options" aria-haspopup="menu"
-                    aria-expanded={menus.menu?.title === 'Commit graph options'}
-                    onClick={event => menus.show(event.currentTarget, 'Commit graph options', [
-                      (['date', 'topological'] as const).map(value => ({
-                        label: value === 'date' ? 'Date order' : 'Topological order',
-                        heading: value === 'date' ? 'Commit order' : undefined,
-                        checked: order === value,
-                        run: () => {
-                          scrollTop.current = 0;
-                          revealOnLoad.current = historyTarget;
-                          if (!revisionKeys.length) setHash(historyTarget ?? '');
-                          else revealOnLoad.current = revisions.at(-1)?.oid;
-                          setOrder(value);
-                        },
-                      })),
-                      [{ label: 'Show tags', checked: showTags, checkRole: 'menuitemcheckbox', run: () => {
-                        setShowTags(!showTags);
-                        remember({ showTags: !showTags });
-                      } }],
-                    ])}>…</button>
-                  {preview && <small>First-parent history · Loading all refs…</small>} {historyTarget && <button className="bulk" onClick={() => {
-                  revealOnLoad.current = undefined;
-                  scrollTop.current = 0;
-                  setRevisionKeys([]);
-                  setHash('');
-                  setHistoryTarget(undefined);
-                }}>Back to latest</button>}
+                  <div className="graph-heading">
+                    <strong>Commit graph</strong>
+                    <select className="history-scope" aria-label="History scope" value={scopeMode}
+                      title={scopeRefs?.join('\n') ?? 'Commits from all branches, tags, and stashes'}
+                      onChange={event => changeScope(event.target.value as 'all' | 'current' | 'selected')}>
+                      <option value="all">All history</option>
+                      <option value="current">Current branch</option>
+                      <option value="selected" disabled={!selectedBranchRefs.length && scopeMode !== 'selected'}>Selected branches</option>
+                    </select>
+                    {scopeMode === 'selected' && <button className="bulk" disabled={!selectedBranchRefs.length || JSON.stringify(selectedBranchRefs) === JSON.stringify(scopedBranches)}
+                      onClick={() => changeScope('selected')}>Use selected branches</button>}
+                    {preview && <small>First-parent history · Loading all refs…</small>}
+                  </div>
+                  <div className="graph-middle">
+                    {historyTarget && <button className="graph-action" onClick={() => {
+                      revealOnLoad.current = undefined;
+                      scrollTop.current = 0;
+                      setRevisionKeys([]);
+                      setHash('');
+                      setHistoryTarget(undefined);
+                    }}>Back to latest</button>}
+                  </div>
+                  <div className="graph-actions" role="group" aria-label="Commit graph actions">
+                    <button className="graph-action graph-icon" ref={searchButton} aria-label="Find commit" title="Find commit (⌘F / Ctrl+F)"
+                      aria-expanded={searchOpen} onClick={() => searchOpen ? closeCommitSearch() : setSearchOpen(true)}><SearchIcon /></button>
+                    <button className="graph-action graph-icon" aria-label="Commit graph options" title="Commit graph options" aria-haspopup="menu"
+                      aria-expanded={menus.menu?.title === 'Commit graph options'}
+                      onClick={event => menus.show(event.currentTarget, 'Commit graph options', [
+                        (['date', 'topological'] as const).map(value => ({
+                          label: value === 'date' ? 'Date order' : 'Topological order',
+                          heading: value === 'date' ? 'Commit order' : undefined,
+                          checked: order === value,
+                          run: () => {
+                            scrollTop.current = 0;
+                            revealOnLoad.current = historyTarget;
+                            if (!revisionKeys.length) setHash(historyTarget ?? '');
+                            else revealOnLoad.current = revisions.at(-1)?.oid;
+                            setOrder(value);
+                          },
+                        })),
+                        [{ label: 'Show tags', checked: showTags, checkRole: 'menuitemcheckbox', run: () => {
+                          setShowTags(!showTags);
+                          remember({ showTags: !showTags });
+                        } }],
+                      ])}><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">
+                        <circle cx="3" cy="8" r="1.25" /><circle cx="8" cy="8" r="1.25" /><circle cx="13" cy="8" r="1.25" />
+                      </svg></button>
+                  </div>
                 </div>
                 <span>Author</span>
                 <span>Date</span>
                 <span className="commit-sha">SHA</span>
               </div>
+              {searchOpen && <CommitSearchBar term={searchTerm} setTerm={setSearchTerm} search={commitSearch}
+                close={closeCommitSearch} inputRef={searchInput} />}
               {scopeNotice && <p className="history-scope-notice" role="status">{scopeNotice}</p>}
               <div
                 className="history-scroll"
@@ -911,7 +942,7 @@ function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repos
                           data-commit-hash={c.hash} role="option" aria-selected={marked}
                           tabIndex={c.hash === (focusedCommit ?? selected?.hash) ? 0 : -1}
                           onFocus={() => setFocusedCommit(c.hash)}
-                          className={'commit ' + (marked ? 'selected' : '')}
+                          className={'commit ' + (marked ? 'selected' : '') + (commitSearch.matches.has(c.hash) ? ' search-match' : '')}
                           {...menus.bindings(c.hash.slice(0, 8), () => [[{ label: 'Inspect commit', run: () => pickCommit(c) },
                             { label: 'New tag…', disabled: busy, run: () => { void run('Creating tag…', 'createTag', { root, tip: c.hash }).catch(() => {}); } }], comparisonItems(c.hash), integrationItems(c.hash), commitReferenceMenus(c.hash, {
                             ...actions, comparisonItems, integrationItems,

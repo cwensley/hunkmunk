@@ -45,7 +45,7 @@ export type Methods = {
   setHistoryOrder: [Root & { order: HistoryOrder }, void];
   selectRepository: [Root, void];
   recentHistory: [Root, Commit[]];
-  findCommit: [Root, string | null];
+  findCommits: [Root & { term: string; order: HistoryOrder; scope?: string[]; offset?: number }, import('../src/commitSearch').CommitSearchPage];
   commitDetails: [Root & { hash: string }, CommitDetails];
   snapshotEntries: [Root & { hash: string; path: string; untrackedParent?: string }, SnapshotEntry[]];
   copySnapshotPaths: [Root & { hash: string; untrackedParent?: string }, void];
@@ -124,7 +124,7 @@ window.addEventListener('message', ({ data }) => {
 const queryActivity = new QueryActivity();
 const loadingMethods = new Set<keyof Methods>([
   'repos', 'repositoryLayout', 'integrationState', 'pendingMergeSetup', 'info', 'remoteWebsites', 'remoteBranchActions', 'status', 'submodules',
-  'worktrees', 'stashes', 'localBranchStatus', 'branchActivity', 'recentHistory', 'history', 'historyContains', 'findCommit',
+  'worktrees', 'stashes', 'localBranchStatus', 'branchActivity', 'recentHistory', 'history', 'historyContains', 'findCommits',
   'files', 'diffPreview', 'diff', 'commitDetails', 'snapshotEntries', 'snapshotPreview', 'amendStaged',
   'lastCommitMessage', 'conflictVersions', 'submoduleComparison', 'submoduleFileDiff',
 ]);

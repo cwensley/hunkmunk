@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { amendStaged, history, recentHistory, status, files, diff, mutate } from '../src/git';
 import { resetBranch, type ResetMode } from '../src/branchTarget';
 import { discard } from '../src/discard';
-import { searchCommits } from '../src/commitSearch';
+import { searchCommitPage, searchCommits } from '../src/commitSearch';
 import { commitDetails, snapshotEntries, snapshotPaths, snapshotPreview } from '../src/commitInspector';
 
 function repository(t: TestContext) {
@@ -103,6 +103,34 @@ test('commit search finds literal text, author identity and SHA across branches 
   assert.equal((await iterator.next()).done, false);
   controller.abort();
   assert.equal((await iterator.next()).done, true);
+});
+
+test('inline search pages through all matching commits in graph order and respects history scopes', async t => {
+  const { root, git } = repository(t);
+  git('commit', '--allow-empty', '-qm', 'Initial');
+  const base = git('rev-parse', 'HEAD');
+  for (let i = 0; i < 205; i++) git('commit', '--allow-empty', '-qm', 'Search needle ' + i);
+  git('switch', '-qc', 'other', base);
+  git('commit', '--allow-empty', '-qm', 'Search needle on another branch');
+  git('switch', '-q', 'main');
+  const signal = new AbortController().signal;
+  for (const order of ['date', 'topological'] as const) {
+    for (const scope of [undefined, ['refs/heads/main']]) {
+      const expected = (await history(root, 1000, undefined, 0, order, scope)).commits
+        .filter(commit => commit.subject.includes('needle')).map(commit => commit.hash);
+      const first = await searchCommitPage(root, 'NEEDLE', signal, { order, scope });
+      assert.equal(first.hashes.length, 200);
+      assert.equal(first.hasMore, true);
+      const next = await searchCommitPage(root, 'NEEDLE', signal, { order, scope, offset: 200 });
+      assert.equal(next.hasMore, false);
+      assert.deepEqual([...first.hashes, ...next.hashes], expected);
+    }
+  }
+  assert.deepEqual(await searchCommitPage(root, 'needle', signal, { scope: [] }), { hashes: [], hasMore: false });
+  await assert.rejects(searchCommitPage(root, 'needle', signal, { scope: ['refs/heads/deleted'] }), /unavailable/);
+  await assert.rejects(searchCommitPage(root, 'needle', signal, { offset: -1 }), /Invalid commit search offset/);
+  const aborted = new AbortController(); aborted.abort();
+  assert.deepEqual(await searchCommitPage(root, 'needle', aborted.signal), { hashes: [], hasMore: false });
 });
 
 test('discard restores selected literal paths from the index and removes only selected new files', async t => {

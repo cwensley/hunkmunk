@@ -318,8 +318,54 @@ main {
 .graph-controls {
   display: flex;
   align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.graph-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.graph-middle { display: flex; flex: 1; justify-content: center; }
+.graph-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.graph-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-height: 26px;
+  padding: 0 8px;
+  border-radius: 3px;
+  color: inherit;
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+.graph-icon { width: 26px; padding: 0; }
+.graph-action:hover { background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground)); }
+.graph-action[aria-expanded='true'] { background: var(--vscode-toolbar-activeBackground, var(--vscode-list-hoverBackground)); }
+.commit-search {
+  display: flex;
   flex-wrap: wrap;
-  gap: 4px 8px;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--edge);
+  background: var(--side);
+}
+.commit-search > svg { flex-shrink: 0; }
+.commit-search input {
+  flex: 1;
+  min-width: 120px;
+  padding: 4px 6px;
+  font: inherit;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, var(--edge));
+  border-radius: 3px;
+}
+.commit-search input:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+.commit-search input::placeholder { color: var(--vscode-input-placeholderForeground); }
+.commit-search .bulk { margin-left: 0; }
+.commit-search-count { color: var(--subtle); font-size: 11px; white-space: nowrap; }
+.commit-search-error { flex-basis: 100%; color: var(--vscode-errorForeground); }
+.commit.search-match {
+  box-shadow: inset 3px 0 var(--vscode-editor-findMatchBorder, var(--vscode-focusBorder));
 }
 .graph-head,
 .pane-title small,
