@@ -136,6 +136,21 @@ test('a direct URL push ignores historical submodule commits already in the pare
   assert.equal(f.git(f.parentRemote, 'rev-parse', 'main'), f.git(f.root, 'rev-parse', 'main'));
 });
 
+test('submodules the branch does not change never prompt, even with stale submodule remote refs', async t => {
+  const f = fixture(t);
+  f.git(f.nested, 'push', '--recurse-submodules=no', 'origin', 'main');
+  f.git(f.child, 'push', '--recurse-submodules=no', 'origin', 'main');
+  f.git(f.root, 'push', '--recurse-submodules=no', 'origin', 'main');
+  // Not fetched since: the submodules no longer know their commits are published.
+  f.git(f.child, 'update-ref', '-d', 'refs/remotes/origin/main');
+  f.git(f.nested, 'update-ref', '-d', 'refs/remotes/origin/main');
+  f.git(f.root, 'switch', '-qc', 'feature');
+  f.git(f.root, 'commit', '--allow-empty', '-qm', 'Unrelated change');
+  await operate(f.root, { kind: 'push', branch: 'feature', remote: 'origin' }, false, undefined,
+    async () => assert.fail('Unchanged submodules must not prompt.'));
+  assert.equal(f.git(f.parentRemote, 'rev-parse', 'feature'), f.git(f.root, 'rev-parse', 'feature'));
+});
+
 test('direct URL pushes still prompt for required unpublished submodules and publish them first', async t => {
   const f = fixture(t);
   const remote = 'file://' + f.parentRemote;
