@@ -367,7 +367,7 @@ export function operate(root: string, op: Operation, autoStash = false, confirmF
       return;
     }
     if (op.kind === 'checkout') {
-      const preserved = autoStash ? await modifiedSubmodules(root) : new Set<string>();
+      const preserved = await modifiedSubmodules(root);
       const switchBranch = (args: string[]) => withPreservedSubmoduleIndex(root, preserved,
         () => updateCheckout('Switch branch', () => git(root, ['switch', '--no-recurse-submodules', ...args]), true));
       if (op.remote === undefined) {
@@ -391,7 +391,10 @@ export function operate(root: string, op: Operation, autoStash = false, confirmF
         throw new Error('The checked-out branch changed. Refresh and choose Pull again.');
       }
       if (!tracking) throw new Error('This branch has no upstream. Configure an upstream before pulling.');
-      await updateCheckout('Pull', () => network(['pull', '--ff-only', '--no-rebase', '--no-autostash', '--', tracking.remote, tracking.remoteRef]));
+      const preserved = await modifiedSubmodules(root);
+      await withPreservedSubmoduleIndex(root, preserved,
+        () => updateCheckout('Pull', () => network(['pull', '--ff-only', '--no-rebase', '--no-autostash', '--no-recurse-submodules', '--', tracking.remote, tracking.remoteRef]), true));
+      await updateCheckoutSubmodules(root, preserved, 'The pull completed');
       return;
     }
     if (!info.localBranches.includes(selected)) throw new Error('Select a local branch that has at least one commit.');

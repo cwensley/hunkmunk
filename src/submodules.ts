@@ -50,14 +50,14 @@ export async function modifiedSubmodules(root: string): Promise<Set<string>> {
   return modified;
 }
 
-export async function updateCheckoutSubmodules(root: string, preserved: Set<string>) {
+export async function updateCheckoutSubmodules(root: string, preserved: Set<string>, outcome = 'The branch was switched') {
   try {
     for (const module of await submodules(root)) {
       if (preserved.has(module.path)) continue;
       await git(root, ['submodule', 'update', '--init', '--recursive', '--checkout', '--', module.path], undefined, 120_000);
     }
   } catch (error) {
-    throw new Error(`The branch was switched, but submodules could not be fully updated. Check their status before continuing.\n${error}`);
+    throw new Error(`${outcome}, but submodules could not be fully updated. Check their status before continuing.\n${error}`);
   }
 }
 

@@ -35,7 +35,7 @@ export function checkoutTag(root: string, ref: string, tip: string, autoStash: b
     if (!ref.startsWith('refs/tags/') || !Object.hasOwn(info.tags, ref.slice(10)) || info.tags[ref.slice(10)] !== tip) {
       throw new Error('The tag moved. Refresh and try again.');
     }
-    const preserved = autoStash ? await modifiedSubmodules(root) : new Set<string>();
+    const preserved = await modifiedSubmodules(root);
     await withPreservedSubmoduleIndex(root, preserved, async () => {
       const checkout = () => git(root, ['switch', '--detach', '--no-recurse-submodules', tip]);
       if (autoStash) await withAutoStash(root, 'Check out tag', checkout, true);
