@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.9
+
+### New and improved
+
+- Pull now updates and initializes submodules recursively at the commits recorded by the new checkout, the same as switching branches.
+- Pulls, branch switches, and tag checkouts keep any submodule that has local work (changed commits, staged or unstaged edits, untracked files, or nested changes) as it is, whether or not Auto Stash is enabled. Clean submodules still update.
+
+### Fixes
+
+- Fixed pushes asking to push submodule commits that were already published. Only submodules whose recorded commit changes in the commits being pushed are checked, so a submodule that has not been fetched recently no longer triggers the prompt.
+
 ## 0.1.6
 
 ### New and improved
