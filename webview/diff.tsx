@@ -65,27 +65,27 @@ export function Diff({ root, revision, change, preview, error, options, setOptio
             }
           </small>
         )}
+        {change && preview?.kind !== 'image' && <div className="diff-options" role="group" aria-label="Diff options">
+          <button data-tip="Decrease context lines" aria-label="Decrease context lines" disabled={options.wholeFile || options.contextLines === 0}
+            onClick={() => setOptions({ ...options, contextLines: Math.max(0, options.contextLines - 3) })}>−</button>
+          <span className="diff-context-count" data-tip="Context lines" aria-label={`${options.contextLines} context lines`}>{options.contextLines}</span>
+          <button data-tip="Increase context lines" aria-label="Increase context lines" disabled={options.wholeFile || options.contextLines >= 2147483647}
+            onClick={() => setOptions({ ...options, contextLines: Math.min(2147483647, options.contextLines + 3) })}>+</button>
+          <button data-tip="Show whole file" aria-label="Show whole file" aria-pressed={options.wholeFile}
+            onClick={() => setOptions({ ...options, wholeFile: !options.wholeFile })}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 1.5h-6v13h9v-10zM9.5 1.5v3h3M5.5 7h5M5.5 9.5h5M5.5 12h5" /></svg>
+          </button>
+          <button data-tip="Ignore whitespace" aria-label="Ignore whitespace" aria-pressed={options.ignoreWhitespace}
+            onClick={() => setOptions({ ...options, ignoreWhitespace: !options.ignoreWhitespace })}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6v4h10V6M2 14 14 2" /></svg>
+          </button>
+          <button data-tip="Show invisible characters (spaces, tabs, and line endings)" aria-label="Show invisible characters" aria-pressed={showInvisibles}
+            onClick={() => setShowInvisibles(!showInvisibles)}>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 14V2H6a3 3 0 0 0 0 6h3M12 2v12M7 2h7" /></svg>
+          </button>
+        </div>}
         {change && open && <button className="bulk" title="Open the working-tree file in VS Code" onClick={() => open()}>Open file</button>}
       </div>
-      {change && preview?.kind !== 'image' && <div className="diff-options" role="group" aria-label="Diff options">
-        <button title="Decrease context lines" aria-label="Decrease context lines" disabled={options.wholeFile || options.contextLines === 0}
-          onClick={() => setOptions({ ...options, contextLines: Math.max(0, options.contextLines - 3) })}>−</button>
-        <span className="diff-context-count" title="Context lines" aria-label={`${options.contextLines} context lines`}>{options.contextLines}</span>
-        <button title="Increase context lines" aria-label="Increase context lines" disabled={options.wholeFile || options.contextLines >= 2147483647}
-          onClick={() => setOptions({ ...options, contextLines: Math.min(2147483647, options.contextLines + 3) })}>+</button>
-        <button title="Show whole file" aria-label="Show whole file" aria-pressed={options.wholeFile}
-          onClick={() => setOptions({ ...options, wholeFile: !options.wholeFile })}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 1.5h-6v13h9v-10zM9.5 1.5v3h3M5.5 7h5M5.5 9.5h5M5.5 12h5" /></svg>
-        </button>
-        <button title="Ignore whitespace" aria-label="Ignore whitespace" aria-pressed={options.ignoreWhitespace}
-          onClick={() => setOptions({ ...options, ignoreWhitespace: !options.ignoreWhitespace })}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6v4h10V6M2 14 14 2" /></svg>
-        </button>
-        <button title="Show invisible characters (spaces, tabs, and line endings)" aria-label="Show invisible characters" aria-pressed={showInvisibles}
-          onClick={() => setShowInvisibles(!showInvisibles)}>
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9 14V2H6a3 3 0 0 0 0 6h3M12 2v12M7 2h7" /></svg>
-        </button>
-      </div>}
       {error ? (
         <StatusMessage message={error} />
       ) : !change ? (
