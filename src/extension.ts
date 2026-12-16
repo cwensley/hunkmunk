@@ -442,6 +442,21 @@ export function activate(context: vscode.ExtensionContext) {
           await vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true });
           return;
         }
+        case 'openFile': {
+          const line = typeof params.line === 'number' ? params.line : undefined;
+          if (!validPath(params.path) || (params.line !== undefined && (line === undefined || !Number.isSafeInteger(line) || line < 1))) {
+            throw new Error('Select a file.');
+          }
+          const file = path.join(root, params.path);
+          const real = await realpath(file).catch(() => undefined);
+          if (!real || !(await lstat(real)).isFile() || !isInside(await realpath(root), real)) {
+            throw new Error(`“${params.path}” does not exist in the working tree.`);
+          }
+          // vscode.open also handles images and other files without a text editor.
+          await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file),
+            { preview: true, ...(line && { selection: new vscode.Range(line - 1, 0, line - 1, 0) }) });
+          return;
+        }
         case 'saveConflictResolution':
         case 'resolveConflict': {
           const { path, choice, token } = params;

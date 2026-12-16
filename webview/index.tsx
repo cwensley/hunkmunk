@@ -130,6 +130,7 @@ function FileGroup({
   bulkDisabled,
   menus,
   copy,
+  openFile,
 }: {
   title: string;
   entries: Change[];
@@ -144,6 +145,7 @@ function FileGroup({
   bulkDisabled?: boolean;
   menus: Menus;
   copy: (text: string) => void;
+  openFile: (path: string) => void;
 }) {
   const label = action === 'stage' ? 'Stage' : 'Unstage';
   const selection = useFileSelection(entries, onDiscard, pending);
@@ -156,7 +158,8 @@ function FileGroup({
       action ? [{ label: multiple ? `${label} ${files.length} files` : label + ' file', disabled: pending,
         run: () => onAction(action, files) }] : [],
       file && !multiple ? [{ label: 'Show diff', run: () => onSelect(file) },
-        ...(module ? submoduleActions(module, openSubmodule) : [])] : [],
+        ...(module ? submoduleActions(module, openSubmodule) : [{ label: 'Open file', disabled: file.status === 'D',
+          disabledReason: 'This file is deleted.', run: () => openFile(file.path) }])] : [],
       [{ label: 'Select all files', run: selection.selectAll },
         { label: multiple ? 'Copy file paths' : 'Copy file path', run: () => copy(files.map(item => item.path).join('\n')) }],
       onDiscard ? [{ label: multiple ? `Discard changes to ${files.length} files…` : 'Discard changes…',
@@ -574,6 +577,9 @@ function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repos
   function copy(text: string) {
     void rpc('copy', { root, text }).catch((error) => setFailure(error.message));
   }
+  function openFile(path: string, line?: number) {
+    void rpc('openFile', { root, path, line }).catch(error => setFailure(error.message));
+  }
   function openSubmodule(path: string, newWindow?: boolean) {
     void rpc('openSubmodule', { root, path, newWindow }).catch(error => setFailure(error.message));
   }
@@ -619,6 +625,7 @@ function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repos
       key={local ? title : [base, tip].join('|')}
       menus={menus}
       copy={copy}
+      openFile={openFile}
       title={title}
       entries={items}
       submodules={modules?.value}
@@ -1027,7 +1034,7 @@ function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repos
             !selected ? <p className="empty">Select a commit.</p>
             : inspector === 'Commit' ? <CommitMetadata root={root} commit={selected} reveal={reveal} copy={copy} />
             : <SnapshotBrowser key={selected.hash} root={root} hash={selected.hash} untrackedParent={untrackedParent} width={width} divider={fileDivider}
-                menus={menus} copy={copy} reportError={setFailure} submodules={modules?.value} openSubmodule={openSubmodule} />
+                menus={menus} copy={copy} reportError={setFailure} submodules={modules?.value} openSubmodule={openSubmodule} openFile={openFile} />
           ) : <>
           <div className="files" style={{ width: width + '%' }}>
             {filesError ? (
@@ -1071,6 +1078,10 @@ function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repos
               setShowInvisibles={value => { setShowInvisibles(value); remember({ showInvisibles: value }); }}
               preview={patch?.value}
               error={patch?.error}
+              open={file && file.status !== 'D' && !modules?.value?.some(module => module.path === file.path)
+                ? line => openFile(file.path, line) : undefined}
+              menus={menus}
+              copy={copy}
             />}
             {commitComposer}
           </div>

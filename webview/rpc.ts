@@ -21,6 +21,7 @@ export type Methods = {
   resumeMerge: [Root & { action: 'continue' | 'abort'; token: string }, IntegrationResult | null];
   conflictVersions: [Root & { path: string }, ConflictVersions];
   openConflictFile: [Root & { path: string }, void];
+  openFile: [Root & { path: string; line?: number }, void];
   resolveConflict: [Root & { path: string; choice: ConflictChoice; token: string }, void];
   saveConflictResolution: [Root & { path: string; token: string; workingToken: string; text: string }, void];
   operationStatus: [Root, string];

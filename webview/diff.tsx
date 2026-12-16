@@ -2,10 +2,12 @@ import { StatusMessage } from './statusMessages';
 import React, { useMemo, useState } from 'react';
 import type { Change, DiffOptions, DiffPreview } from '../src/types';
 import { ImageDiff } from './imageDiff';
+import type { Menus } from './menu';
 const SubmoduleDiff = React.lazy(() => import('./submoduleDiff').then(module => ({ default: module.SubmoduleDiff })));
 
-type Line = { text: string; kind: string; old?: number; next?: number; noNewline?: boolean };
-function linesOf(patch: string) {
+// `at` is the new-side line a row belongs to, including deletions and hunk headers.
+type Line = { text: string; kind: string; old?: number; next?: number; at?: number; noNewline?: boolean };
+export function linesOf(patch: string) {
   let old = 0,
     next = 0,
     inHunk = false;
@@ -16,15 +18,15 @@ function linesOf(patch: string) {
       old = Number(header[1]);
       next = Number(header[2]);
       inHunk = true;
-      lines.push({ text, kind: 'hunk' });
+      lines.push({ text, kind: 'hunk', at: Math.max(1, next) });
     } else if (text.startsWith('diff --git')) {
       inHunk = false;
     } else if (inHunk && text.startsWith('-')) {
-      lines.push({ text, old: old++, kind: 'del' });
+      lines.push({ text, old: old++, at: Math.max(1, next), kind: 'del' });
     } else if (inHunk && text.startsWith('+')) {
-      lines.push({ text, next: next++, kind: 'add' });
+      lines.push({ text, at: next, next: next++, kind: 'add' });
     } else if (inHunk && text.startsWith(' ')) {
-      lines.push({ text, old: old++, next: next++, kind: 'context' });
+      lines.push({ text, old: old++, at: next, next: next++, kind: 'context' });
     } else if (text.startsWith('\\ No newline')) {
       if (lines.length) lines[lines.length - 1].noNewline = true;
       lines.push({ text, kind: 'meta' });
@@ -35,11 +37,13 @@ function linesOf(patch: string) {
   return lines;
 }
 
-export function Diff({ root, revision, change, preview, error, options, setOptions, showInvisibles, setShowInvisibles }: {
+export function Diff({ root, revision, change, preview, error, options, setOptions, showInvisibles, setShowInvisibles, open, menus, copy }: {
   root?: string; revision?: number;
   change?: Change; preview?: DiffPreview; error?: string;
   options: DiffOptions; setOptions: (options: DiffOptions) => void;
   showInvisibles: boolean; setShowInvisibles: (show: boolean) => void;
+  /** Opens the working-tree file, at a new-side line when given. Omit when there is no file to open. */
+  open?: (line?: number) => void; menus?: Menus; copy?: (text: string) => void;
 }) {
   const patch = preview?.kind === 'text' ? preview.patch : undefined;
   const [limit, setLimit] = useState(500);
@@ -61,6 +65,7 @@ export function Diff({ root, revision, change, preview, error, options, setOptio
             }
           </small>
         )}
+        {change && open && <button className="bulk" title="Open the working-tree file in VS Code" onClick={() => open()}>Open file</button>}
       </div>
       {change && preview?.kind !== 'image' && <div className="diff-options" role="group" aria-label="Diff options">
         <button title="Decrease context lines" aria-label="Decrease context lines" disabled={options.wholeFile || options.contextLines === 0}
@@ -92,10 +97,10 @@ export function Diff({ root, revision, change, preview, error, options, setOptio
       ) : !lines.length ? (
         <p className="empty">No text changes.</p>
       ) : (
-        <div className="patch-scroll" tabIndex={0} aria-label="Unified diff">
+        <div className="patch-scroll" tabIndex={0} aria-label="Unified diff" {...(menus && open && diffMenu(menus, open, copy, title ?? 'Diff', lines))}>
           <div className="patch">
             {lines.slice(0, limit).map((line, i) => (
-              <div className={'patch-line ' + line.kind} key={i}>
+              <div className={'patch-line ' + line.kind} key={i} data-index={i}>
                 <span className="number">{line.old}</span>
                 <span className="number">{line.next}</span>
                 <span className="patch-text">{showInvisibles && ['add', 'del', 'context'].includes(line.kind)
@@ -111,4 +116,25 @@ export function Diff({ root, revision, change, preview, error, options, setOptio
       )}
     </section>
   );
+}
+
+// Right-click opens at the clicked line; the menu also offers Copy because it replaces the webview's own menu.
+function diffMenu(menus: Menus, open: (line?: number) => void, copy: ((text: string) => void) | undefined, title: string, lines: Line[]) {
+  const groups = (line?: number) => {
+    const selected = window.getSelection()?.toString() ?? '';
+    return [
+      [{ label: line ? `Open file at line ${line}` : 'Open file', run: () => open(line) }],
+      copy && selected ? [{ label: 'Copy', run: () => copy(selected) }] : [],
+    ];
+  };
+  const keyboard = menus.bindings(title, () => groups());
+  return {
+    onKeyDownCapture: keyboard.onKeyDownCapture,
+    onContextMenu: (event: React.MouseEvent<HTMLElement>) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const row = (event.target as HTMLElement).closest<HTMLElement>('.patch-line');
+      menus.show(event.currentTarget, title, groups(row ? lines[Number(row.dataset.index)]?.at : undefined), { x: event.clientX, y: event.clientY });
+    },
+  };
 }
