@@ -129,7 +129,8 @@ function operationValue(value: unknown): Operation {
       remote: value.remote === undefined ? undefined : name(value.remote),
       force: value.force === true,
     };
-    case 'checkout': return { kind: 'checkout', branch: name(value.branch), remote: value.remote === undefined ? undefined : name(value.remote) };
+    case 'checkout': return { kind: 'checkout', branch: name(value.branch), remote: value.remote === undefined ? undefined : name(value.remote),
+      ...(value.pull === true ? { pull: true } : {}) };
     case 'amend':
     case 'commit': {
       if (value.kind === 'amend' && value.message === undefined) {

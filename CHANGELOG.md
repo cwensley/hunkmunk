@@ -6,6 +6,7 @@
 
 - Open the working-tree file in VS Code by right-clicking a file in Local Changes, a commit, a comparison, or the commit file tree, or with **Open file** in the diff header. Right-clicking a diff line opens the file at that line.
 - Cherry-pick one or more selected commits onto the checked-out branch from the commit menu, either committing each one or leaving the changes staged with `--no-commit`. Paused cherry-picks show **Continue**, **Skip commit**, and **Abort** controls.
+- **Check out and pull from …** in a local branch's menu brings a branch that isn't checked out up to date with its upstream and switches to it in one step. A diverged branch is left unchanged.
 - Pull now updates and initializes submodules recursively at the commits recorded by the new checkout, the same as switching branches.
 - The diff settings (context lines, whole file, ignore whitespace, and invisible characters) now sit in the diff's title row instead of a row of their own.
 - Pulls, branch switches, and tag checkouts keep any submodule that has local work (changed commits, staged or unstaged edits, untracked files, or nested changes) as it is, whether or not Auto Stash is enabled. Clean submodules still update.

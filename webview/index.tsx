@@ -540,7 +540,7 @@ function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repos
       commit: 'Committing…',
       amend: 'Amending…',
     };
-    return run(op.kind === 'push' && op.force ? 'Force pushing…' : labels[op.kind], 'operate', { root, op });
+    return run(op.kind === 'push' && op.force ? 'Force pushing…' : op.kind === 'checkout' && op.pull ? 'Checking out and pulling…' : labels[op.kind], 'operate', { root, op });
   }
   function prepareConflicts(ref: string, tip: string) {
     void run('Preparing merge conflict resolution…', 'prepareMergeResolution', { root, ref, tip }).then(result => {

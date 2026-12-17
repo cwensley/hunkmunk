@@ -20,6 +20,10 @@ export function pullLabel(branch: string, upstream: string, remotes: string[], b
   return branchContext ? `Pull from ${destination}` : `Pull ${branch} from ${destination}`;
 }
 
+export function checkoutAndPullLabel(branch: string, upstream: string, remotes: string[]) {
+  return 'Check out and pull from ' + branchDestination(branch, upstream, remotes);
+}
+
 export function branchUpstreamLabel(info: RepositoryInfo | undefined, branch: string, push = false): string | undefined {
   const direct = info?.directUpstreams && Object.hasOwn(info.directUpstreams, branch) ? info.directUpstreams[branch] : undefined;
   return direct ? `${push ? direct.pushRemote ?? direct.remote : direct.remote}/${direct.remoteRef.slice('refs/heads/'.length)}`

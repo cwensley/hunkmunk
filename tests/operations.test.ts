@@ -731,6 +731,55 @@ test('fetch exposes remote branches, checkout tracks one, and pull permits only 
   assert.equal(git(bare, 'rev-parse', 'refs/heads/topic'), git(peer, 'rev-parse', 'HEAD'));
 });
 
+test('check out and pull fast-forwards a branch before switching and leaves a diverged branch alone', async t => {
+  const { root, bare, dir, git, identity, write } = setup(t);
+  write('main', 'start');
+  git(root, 'add', '.'); git(root, 'commit', '-qm', 'base'); git(root, 'push', '-qu', 'origin', 'main');
+  git(root, 'switch', '-qc', 'topic'); git(root, 'push', '-qu', 'origin', 'topic'); git(root, 'switch', '-q', 'main');
+  const peer = join(dir, 'peer');
+  git(dir, 'clone', '-q', '--branch', 'topic', bare, peer); identity(peer);
+  writeFileSync(join(peer, 'topic'), 'new'); git(peer, 'add', '.'); git(peer, 'commit', '-qm', 'remote'); git(peer, 'push', '-q');
+
+  const noop = () => {};
+  const menu = async (branch: string) => {
+    const info = await repositoryInfo(root);
+    return commitReferenceMenus(info.branchTips['refs/heads/' + branch], { info, busy: false, branchStates: new Map(),
+      execute: noop, copy: noop, pullRequest: noop, editBranch: noop, deleteReference: noop,
+      checkoutTag: noop, createBranch: noop, comparisonItems: () => [], integrationItems: () => [] })
+      .find(item => item.label === 'Local branch: ' + branch)!.children!.flat().map(item => item.label);
+  };
+  // Not offered for the checked-out branch.
+  assert.equal((await menu('main')).includes('Check out and pull from origin'), false);
+  assert.ok((await menu('topic')).includes('Check out and pull from origin'));
+
+  await operate(root, { kind: 'checkout', branch: 'topic', pull: true });
+  assert.equal(git(root, 'branch', '--show-current'), 'topic');
+  assert.equal(git(root, 'rev-parse', 'HEAD'), git(peer, 'rev-parse', 'HEAD'));
+
+  // A branch that is only ahead keeps its local commits.
+  write('local', 'ahead'); git(root, 'add', '.'); git(root, 'commit', '-qm', 'ahead');
+  const ahead = git(root, 'rev-parse', 'HEAD');
+  git(root, 'switch', '-q', 'main');
+  await operate(root, { kind: 'checkout', branch: 'topic', pull: true });
+  assert.equal(git(root, 'rev-parse', 'HEAD'), ahead);
+
+  // Diverged: nothing moves and the checkout stays put.
+  git(root, 'switch', '-q', 'main');
+  writeFileSync(join(peer, 'topic'), 'diverged'); git(peer, 'commit', '-qam', 'diverged'); git(peer, 'push', '-q');
+  await assert.rejects(operate(root, { kind: 'checkout', branch: 'topic', pull: true }), /diverged/);
+  assert.equal(git(root, 'branch', '--show-current'), 'main');
+  assert.equal(git(root, 'rev-parse', 'topic'), ahead);
+
+  // Direct URL upstreams have no tracking ref to read the fetched tip from.
+  git(root, 'branch', '-q', 'pr', 'main');
+  git(root, 'config', 'branch.pr.remote', 'file://' + bare);
+  git(root, 'config', 'branch.pr.merge', 'refs/heads/topic');
+  git(root, 'branch', '-qf', 'pr', git(peer, 'rev-parse', 'HEAD~1'));
+  await operate(root, { kind: 'checkout', branch: 'pr', pull: true });
+  assert.equal(git(root, 'branch', '--show-current'), 'pr');
+  assert.equal(git(root, 'rev-parse', 'HEAD'), git(peer, 'rev-parse', 'HEAD'));
+});
+
 test('revealing a branch outside the loaded graph uses its exact ref and keeps all-branch order', async t => {
   const { root, git, write } = setup(t);
   write('notes', 'first');

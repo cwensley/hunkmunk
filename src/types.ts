@@ -184,7 +184,7 @@ export type Operation =
   | { kind: 'fetch'; remote: string }
   | { kind: 'pull'; branch?: string }
   | { kind: 'push'; branch?: string; remote?: string; force?: boolean }
-  | { kind: 'checkout'; branch: string; remote?: string }
+  | { kind: 'checkout'; branch: string; remote?: string; pull?: boolean }
   | { kind: 'amend'; head: string; message?: string }
   | { kind: 'commit'; message: string };
 

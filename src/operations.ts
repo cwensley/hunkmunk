@@ -366,12 +366,33 @@ export function operate(root: string, op: Operation, autoStash = false, confirmF
       await network(['fetch', '--', knownRemote(info, op.remote)]);
       return;
     }
+    // Updates the branch before switching, so a diverged branch is left as it was.
+    async function fastForwardFromUpstream(branch: string) {
+      const tracking = upstreams.get(branch);
+      if (!tracking) throw new Error('This branch has no upstream. Configure an upstream before pulling.');
+      const ref = 'refs/heads/' + branch;
+      await network(['fetch', '--no-recurse-submodules', '--', tracking.remote, tracking.remoteRef]);
+      const [fetched, state] = await Promise.all([git(root, ['rev-parse', '--verify', 'FETCH_HEAD^{commit}']),
+        readBranchTracking(root, ref).then(rows => rows.find(row => row.ref === ref))]);
+      const upstream = fetched.trim();
+      if (!state) throw new Error('Select an existing local branch.');
+      if (state.checkedOut) throw new Error(`${branch} is checked out in another worktree. Open that worktree instead.`);
+      const contains = (ancestor: string, descendant: string) =>
+        git(root, ['merge-base', '--is-ancestor', ancestor, descendant]).then(() => true, () => false);
+      if (upstream === state.tip || await contains(upstream, state.tip)) return;
+      if (!await contains(state.tip, upstream)) {
+        throw new Error(`${branch} has diverged from its upstream, so it cannot be fast-forwarded. Nothing was changed.`);
+      }
+      await git(root, ['update-ref', '-m', 'checkout and pull: fast-forward', ref, upstream, state.tip]);
+    }
     if (op.kind === 'checkout') {
+      if (op.pull && op.remote !== undefined) throw new Error('Select a local branch to check out and pull.');
       const preserved = await modifiedSubmodules(root);
       const switchBranch = (args: string[]) => withPreservedSubmoduleIndex(root, preserved,
         () => updateCheckout('Switch branch', () => git(root, ['switch', '--no-recurse-submodules', ...args]), true));
       if (op.remote === undefined) {
         if (!info.localBranches.includes(op.branch)) throw new Error('Select an existing local branch.');
+        if (op.pull) await fastForwardFromUpstream(op.branch);
         await switchBranch(['--no-guess', '--', op.branch]);
       } else {
         if (!info.remoteBranches.some(b => b.remote === op.remote && b.branch === op.branch)) {

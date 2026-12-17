@@ -1,7 +1,7 @@
 import type { Operation, RepositoryInfo, RemoteBranchActions, RemoteWebsite } from '../src/types';
 import type { BranchStatus } from './branchStatus';
 import { localBranchActions, remotePullRequestAction, type ActionPermission } from './branchActions';
-import { branchDestination, branchUpstreamLabel, pullLabel, pushLabel } from './branchMenuLabels';
+import { branchDestination, branchUpstreamLabel, checkoutAndPullLabel, pullLabel, pushLabel } from './branchMenuLabels';
 import type { MenuItem } from './menu';
 
 type Context = {
@@ -23,12 +23,17 @@ export function commitReferenceMenus(tip: string, context: Context): MenuItem[] 
   if (!info) return [];
   const available = (item: MenuItem, permission: ActionPermission): MenuItem => ({ ...item,
     disabled: busy || !permission.enabled, disabledReason: busy ? 'Another Git operation is running.' : permission.reason });
-  const checkout = (branch: string, label = 'Check out'): MenuItem => ({ label,
+  const checkout = (branch: string, label = 'Check out', pull = false): MenuItem => ({ label,
     disabled: busy || branch === info.branch || branchStates.get('refs/heads/' + branch)?.kind === 'occupied',
     disabledReason: busy ? 'Another Git operation is running.' : branch === info.branch ? 'This branch is already checked out.'
       : 'This branch is checked out in another worktree.',
-    run: () => execute({ kind: 'checkout', branch }),
+    run: () => execute(pull ? { kind: 'checkout', branch, pull } : { kind: 'checkout', branch }),
   });
+  const checkouts = (branch: string) => {
+    const upstream = branchUpstreamLabel(info, branch);
+    return branch === info.branch || !upstream ? [checkout(branch)]
+      : [checkout(branch), checkout(branch, checkoutAndPullLabel(branch, upstream, info.remotes), true)];
+  };
   function sync(branch: string): MenuItem[] {
     const permission = localBranchActions(info, branch, branchStates.get('refs/heads/' + branch)?.snapshot, context.remoteActions, context.remoteWebsites);
     const upstream = branchUpstreamLabel(info, branch);
@@ -55,7 +60,7 @@ export function commitReferenceMenus(tip: string, context: Context): MenuItem[] 
     const ref = 'refs/heads/' + branch;
     if (info.branchTips[ref] !== tip) continue;
     add('Local branch: ' + branch, [
-      [checkout(branch)], sync(branch), context.comparisonItems(tip, ref), context.integrationItems(tip, ref),
+      checkouts(branch), sync(branch), context.comparisonItems(tip, ref), context.integrationItems(tip, ref),
       [{ label: 'New branch from here…', disabled: busy, run: () => context.createBranch(tip) }], inspect(ref, branch),
       [{ label: branchUpstreamLabel(info, branch) ? 'Change tracking reference…' : 'Set tracking reference…',
           disabled: busy, run: () => context.editBranch('tracking', branch, tip) },

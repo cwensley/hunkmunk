@@ -1,7 +1,7 @@
 import { StatusMessage } from './statusMessages';
 import React, { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { branchOrders, type BatchBranchAction, type BranchOrder, type Operation, type RepositoryInfo, type SelectedBranch, type LayoutChange, type RepositoryLayout, type StashAction, type StashEntry, type Submodule } from '../src/types';
-import { branchDestination, branchUpstreamLabel, pushLabel, pullLabel } from './branchMenuLabels';
+import { branchDestination, branchUpstreamLabel, checkoutAndPullLabel, pushLabel, pullLabel } from './branchMenuLabels';
 import { localBranchActions, remotePullRequestAction, type ActionPermission } from './branchActions';
 import { buildBranchTree, type BranchNode } from './branchTree';
 import { filterPageSize, filterSidebar, indexStashes, indexSubmodules, indexWorktrees, stashTreeLabel } from './sidebarFilter';
@@ -408,14 +408,18 @@ export function Sidebar({
     const marked = selectedRevisions.has(key);
     const reveal = () => chooseRevision(key, false);
     const tracking = remote ? trackingBranches.get('refs/remotes/' + ref) ?? [] : [];
-    const checkoutLocal = (name: string): MenuItem => ({
-      label: remote ? 'Check out ' + name + ' (tracks ' + branchDestination(name, ref, info?.remotes ?? []) + ')' : 'Check out',
+    const checkoutLocal = (name: string, pullFrom?: string): MenuItem => ({
+      label: pullFrom ? checkoutAndPullLabel(name, pullFrom, info?.remotes ?? [])
+        : remote ? 'Check out ' + name + ' (tracks ' + branchDestination(name, ref, info?.remotes ?? []) + ')' : 'Check out',
       disabled: busy || name === info?.branch || branchStates.get('refs/heads/' + name)?.kind === 'occupied',
       disabledReason: busy ? 'Another Git operation is running.' : name === info?.branch ? 'This branch is already checked out.'
         : 'This branch is checked out in another worktree. Open that worktree instead.',
-      run: () => execute({ kind: 'checkout', branch: name }),
+      run: () => execute(pullFrom ? { kind: 'checkout', branch: name, pull: true } : { kind: 'checkout', branch: name }),
     });
-    const checkouts = remote ? tracking.map(checkoutLocal) : [checkoutLocal(branch)];
+    const localUpstream = !remote && !current ? branchUpstreamLabel(info, branch) : undefined;
+    const checkouts = remote ? tracking.map(name => checkoutLocal(name)) : [checkoutLocal(branch)];
+    // Menu only: double-clicking a branch should still just check it out.
+    const checkoutItems = localUpstream ? [...checkouts, checkoutLocal(branch, localUpstream)] : checkouts;
     const createTracking: MenuItem = {
       label: 'Create ' + branch + ' tracking ' + branchDestination(branch, ref, info?.remotes ?? []),
       run: () => execute({ kind: 'checkout', branch, remote }),
@@ -485,7 +489,7 @@ export function Sidebar({
         }).catch(() => {}); // The repository view displays Git errors.
       };
       return [
-        current ? [...sync, ...checkouts] : [...checkouts, ...sync],
+        current ? [...sync, ...checkouts] : [...checkoutItems, ...sync],
         integrate,
         inspect,
         [{ label: pinned ? 'Unpin branch' : 'Pin branch', disabled: busy, run: () => togglePin(branch) },
