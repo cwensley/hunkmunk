@@ -3,7 +3,7 @@
   "displayName": "Hunkmunk",
   "description": "Browse Git history, inspect diffs and stage local changes in one editor.",
   "publisher": "CurtisWensley",
-  "version": "0.1.9",
+  "version": "0.2.0",
   "private": true,
   "repository": {
     "type": "git",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+### New and improved
+
+- Create a branch from any commit, branch, or tag with **New branch…** in its menu, or choose **New branch and check out…** to switch to it straight away.
+
 ## 0.1.9
 
 ### New and improved
