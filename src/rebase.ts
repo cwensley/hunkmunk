@@ -6,7 +6,7 @@ import { verifyTarget } from './branchTarget';
 import { blobPreview } from './commitInspector';
 import { modifiedMergeSubmodules, modifiedSubmodules, synchronizeMergedSubmodules } from './submodules';
 import { hasConflictMarkers } from './mergeText';
-import type { ConflictChoice, ConflictVersions, RebaseAction, IntegrationResult, IntegrationState } from './types';
+import type { CherryPickResult, ConflictChoice, ConflictVersions, RebaseAction, IntegrationResult, IntegrationState } from './types';
 
 async function metadata(dir: string, name: string) {
   try { return (await readFile(join(dir, name), 'utf8')).trimEnd(); }
@@ -18,7 +18,7 @@ export async function integrationState(root: string): Promise<IntegrationState |
   const names = await readdir(dir);
   const merge = names.includes('rebase-merge');
   if (!merge && !names.includes('rebase-apply')) {
-    if (!names.includes('MERGE_HEAD')) return null;
+    if (!names.includes('MERGE_HEAD')) return cherryPickState(root, dir, names);
     const [incoming, branch, head] = await Promise.all([metadata(dir, 'MERGE_HEAD'),
       git(root, ['branch', '--show-current']), git(root, ['rev-parse', '--verify', 'HEAD'])]);
     if (!incoming) return null;
@@ -34,13 +34,31 @@ export async function integrationState(root: string): Promise<IntegrationState |
     token: JSON.stringify([head, orig, onto, commit, step]) };
 }
 
+async function cherryPickState(root: string, dir: string, names: string[]): Promise<IntegrationState | null> {
+  const [picked, todo] = await Promise.all([
+    names.includes('CHERRY_PICK_HEAD') ? metadata(dir, 'CHERRY_PICK_HEAD') : '',
+    names.includes('sequencer') ? metadata(join(dir, 'sequencer'), 'todo') : '']);
+  // The sequencer is shared with revert, whose lines start with "revert".
+  const picks = todoCommits(todo);
+  if (!picked && !picks.length) return null;
+  const [branch, head] = await Promise.all([git(root, ['branch', '--show-current']), git(root, ['rev-parse', '--verify', 'HEAD'])]);
+  const commit = picked || (await git(root, ['rev-parse', '--verify', '--quiet', picks[0] + '^{commit}']).catch(() => picks[0])).trim();
+  return { kind: 'cherry-pick', branch: branch.trimEnd() || 'detached HEAD', commit, remaining: Math.max(0, picks.length - 1),
+    token: JSON.stringify(['cherry-pick', branch, head, picked, todo]) };
+}
+
+function todoCommits(todo: string) {
+  return todo.split(/\r?\n/).flatMap(line => /^(?:p|pick)\s+([0-9a-f]+)/.exec(line)?.[1] ?? []);
+}
+
 export async function rebaseState(root: string) {
   const state = await integrationState(root);
   return state?.kind === 'rebase' ? state : null;
 }
 
 const unmerged = (root: string) => git(root, ['ls-files', '-u', '-z']);
-async function runIntegration(root: string, kind: 'merge' | 'rebase', args: string[]): Promise<IntegrationResult> {
+type Integration = IntegrationState['kind'];
+async function runIntegration(root: string, kind: Integration, args: string[]): Promise<IntegrationResult> {
   const options = kind === 'rebase' ? ['-c', 'rebase.updateRefs=false'] : ['-c', 'submodule.recurse=false'];
   try {
     await git(root, ['-c', 'core.editor=true', ...options, kind, ...args], undefined, 0);
@@ -73,7 +91,7 @@ export function startMerge(root: string, branch: string, head: string, target: s
     await verifyTarget(root, branch, head, target, ref);
     const preserved = await modifiedSubmodules(root);
     const source = ref?.replace(/^refs\/(heads|remotes)\//, '') ?? target.slice(0, 10);
-    return mergeAndSynchronize(root, ['--ff', '--commit', '--no-squash', '--no-edit', '--no-overwrite-ignore',
+    return runAndSynchronize(root, 'merge', ['--ff', '--commit', '--no-squash', '--no-edit', '--no-overwrite-ignore',
       autoStash ? '--autostash' : '--no-autostash', '-m', `Merge ${source} into ${branch}`, '--', target], preserved);
   });
 }
@@ -83,20 +101,71 @@ export function resumeMerge(root: string, action: 'continue' | 'abort', token: s
     const state = await integrationState(root);
     if (state?.kind !== 'merge' || state.token !== token) throw new Error('The merge changed. Review Local Changes and try again.');
     if (action === 'continue' && await unmerged(root)) throw new Error('Resolve each conflicted file before completing the merge.');
-    const dir = (await git(root, ['rev-parse', '--absolute-git-dir'])).trimEnd();
-    const saved = await metadata(dir, 'hunkmunk-merge-submodules.json');
-    let preserved = await modifiedMergeSubmodules(root);
-    if (saved) {
-      const snapshot = JSON.parse(saved) as { token?: string; paths?: string[]; conflicts?: string[] };
-      if (snapshot.token === state.token && Array.isArray(snapshot.paths) && snapshot.paths.every(path => typeof path === 'string')) {
-        preserved = new Set([...snapshot.paths, ...preserved]);
-        if (action === 'continue' && Array.isArray(snapshot.conflicts) && snapshot.conflicts.every(path => typeof path === 'string')) {
-          await recordResolvedConflicts(dir, snapshot.conflicts);
-        }
-      }
-    }
-    return mergeAndSynchronize(root, ['--' + action], preserved);
+    const { dir, preserved, conflicts } = await pausedSubmodules(root, state.token);
+    if (action === 'continue') await recordResolvedConflicts(dir, conflicts);
+    return runAndSynchronize(root, 'merge', ['--' + action], preserved);
   });
+}
+
+/** Commits are applied in the order given, so pass them oldest first. */
+export function startCherryPick(root: string, branch: string, head: string, commits: string[], noCommit: boolean) {
+  return withRepositoryWrite(root, async (): Promise<CherryPickResult> => {
+    if (!commits.length) throw new Error('Select the commits to cherry-pick.');
+    await verifyTarget(root, branch, head, head);
+    if ((await git(root, ['rev-list', '--no-walk=unsorted', '--min-parents=2', ...commits])).trim()) {
+      throw new Error('Merge commits cannot be cherry-picked. Select only regular commits.');
+    }
+    const preserved = await modifiedSubmodules(root);
+    if (!noCommit) return { ...await runAndSynchronize(root, 'cherry-pick', commits, preserved), noCommit };
+    return { ...await cherryPickWithoutCommit(root, commits, preserved), noCommit };
+  });
+}
+
+// Git cannot reliably continue a multi-commit --no-commit pick once resolved
+// changes overlap the next commit, so stop at the first conflict instead.
+async function cherryPickWithoutCommit(root: string, commits: string[], preserved: Set<string>) {
+  try {
+    await git(root, ['-c', 'submodule.recurse=false', 'cherry-pick', '--no-commit', ...commits], undefined, 0);
+  } catch (error) {
+    const dir = (await git(root, ['rev-parse', '--absolute-git-dir'])).trimEnd();
+    const pending = todoCommits(await metadata(join(dir, 'sequencer'), 'todo'))
+      .map(short => commits.find(hash => hash.startsWith(short)) ?? short);
+    await git(root, ['cherry-pick', '--quit']).catch(() => {});
+    const remaining = pending.length ? pending : [commits[0]];
+    if (!await unmerged(root)) {
+      if (remaining.length === commits.length) throw error;
+      throw new Error(`${(error as Error).message}\n\nNot applied: ${remaining.map(hash => hash.slice(0, 10)).join(', ')}`);
+    }
+    await synchronizeSubmodules(root, 'cherry-pick', true, preserved);
+    return { paused: false, conflicts: true, stopped: remaining[0], unapplied: remaining.slice(1) };
+  }
+  await synchronizeSubmodules(root, 'cherry-pick', false, preserved);
+  return { paused: false, conflicts: false };
+}
+
+export function resumeCherryPick(root: string, action: RebaseAction, token: string) {
+  return withRepositoryWrite(root, async () => {
+    const state = await integrationState(root);
+    if (state?.kind !== 'cherry-pick' || state.token !== token) throw new Error('The cherry-pick changed. Review Local Changes and try again.');
+    if (action === 'continue' && await unmerged(root)) throw new Error('Resolve each conflicted file before continuing.');
+    return runAndSynchronize(root, 'cherry-pick', ['--' + action], (await pausedSubmodules(root, state.token)).preserved);
+  });
+}
+
+/** Submodules to leave alone when a paused merge or cherry-pick resumes. */
+async function pausedSubmodules(root: string, token: string) {
+  const dir = (await git(root, ['rev-parse', '--absolute-git-dir'])).trimEnd();
+  const saved = await metadata(dir, 'hunkmunk-merge-submodules.json');
+  let preserved = await modifiedMergeSubmodules(root);
+  let conflicts: string[] = [];
+  if (saved) {
+    const snapshot = JSON.parse(saved) as { token?: string; paths?: string[]; conflicts?: string[] };
+    if (snapshot.token === token && Array.isArray(snapshot.paths) && snapshot.paths.every(path => typeof path === 'string')) {
+      preserved = new Set([...snapshot.paths, ...preserved]);
+      if (Array.isArray(snapshot.conflicts) && snapshot.conflicts.every(path => typeof path === 'string')) conflicts = snapshot.conflicts;
+    }
+  }
+  return { dir, preserved, conflicts };
 }
 
 async function recordResolvedConflicts(dir: string, paths: string[]) {
@@ -111,23 +180,29 @@ async function recordResolvedConflicts(dir: string, paths: string[]) {
   await writeFile(join(dir, 'MERGE_MSG'), subject + '\n\n' + section + (rest ? '\n\n' + rest : '') + '\n');
 }
 
-async function mergeAndSynchronize(root: string, args: string[], preserved: Set<string>) {
-  const result = await runIntegration(root, 'merge', args);
+async function runAndSynchronize(root: string, kind: 'merge' | 'cherry-pick', args: string[], preserved: Set<string>) {
+  const result = await runIntegration(root, kind, args);
   const dir = (await git(root, ['rev-parse', '--absolute-git-dir'])).trimEnd();
   const snapshot = join(dir, 'hunkmunk-merge-submodules.json');
   if (result.paused) {
-    // Keep the pre-merge exclusions across reloads and merge completion/abort.
+    // Keep the pre-operation exclusions across reloads and completion/abort.
     const conflicts = (await git(root, ['diff', '--name-only', '--diff-filter=U', '-z'])).split('\0').filter(Boolean);
     await writeFile(snapshot, JSON.stringify({ token: (await integrationState(root))?.token, paths: [...preserved], conflicts }));
   }
   try {
-    await synchronizeMergedSubmodules(root, preserved);
-  } catch (error) {
-    throw new Error(`The merge ${result.paused ? 'is paused for resolution' : 'finished'}, but submodules could not be fully synchronized.\n${error}`);
+    await synchronizeSubmodules(root, kind, result.paused, preserved);
   } finally {
     if (!result.paused) await rm(snapshot, { force: true });
   }
   return result;
+}
+
+async function synchronizeSubmodules(root: string, kind: 'merge' | 'cherry-pick', paused: boolean, preserved: Set<string>) {
+  try {
+    await synchronizeMergedSubmodules(root, preserved);
+  } catch (error) {
+    throw new Error(`The ${kind} ${paused ? 'is paused for resolution' : 'finished'}, but submodules could not be fully synchronized.\n${error}`);
+  }
 }
 
 async function conflictStages(root: string, path: string) {

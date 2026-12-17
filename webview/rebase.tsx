@@ -9,17 +9,20 @@ export function IntegrationControls({ state, conflicts, busy, act }: {
   state: IntegrationState; conflicts?: number; busy: boolean; act: (action: RebaseAction) => void;
 }) {
   const rebase = state.kind === 'rebase';
-  const operation = rebase ? 'rebase' : 'merge';
-  const progress = rebase && state.step && state.total && `Commit ${state.step} of ${state.total}`;
-  return <section className="rebase-controls" aria-label={rebase ? 'Rebase in progress' : 'Merge in progress'}>
+  const pick = state.kind === 'cherry-pick';
+  const operation = rebase ? 'rebase' : pick ? 'cherry-pick' : 'merge';
+  const progress = rebase ? state.step && state.total && `Commit ${state.step} of ${state.total}`
+    : pick && state.remaining ? `${state.remaining} more ${state.remaining === 1 ? 'commit' : 'commits'}` : '';
+  return <section className="rebase-controls" aria-label={rebase ? 'Rebase in progress' : pick ? 'Cherry-pick in progress' : 'Merge in progress'}>
     <div>
       <strong>{rebase ? `Rebasing ${state.branch} onto ${state.onto.slice(0, 10)}`
+        : pick ? `Cherry-picking ${state.commit.slice(0, 10)} onto ${state.branch}`
         : `Merging ${state.targets.map(hash => hash.slice(0, 10)).join(', ')} into ${state.branch}`}</strong>
       <small>{[progress, rebase && state.commit.slice(0, 10),
         conflicts === undefined ? '' : conflicts ? `${conflicts} unresolved ${conflicts === 1 ? 'file' : 'files'}` : 'Ready to continue'].filter(Boolean).join(' · ')}</small>
     </div>
-    <button className="bulk" disabled={busy || conflicts !== 0} onClick={() => act('continue')}>{rebase ? 'Continue rebase' : 'Complete merge'}</button>
-    {rebase && <button className="bulk" disabled={busy} onClick={() => act('skip')}>Skip commit…</button>}
+    <button className="bulk" disabled={busy || conflicts !== 0} onClick={() => act('continue')}>{state.kind === 'merge' ? 'Complete merge' : 'Continue ' + operation}</button>
+    {state.kind !== 'merge' && <button className="bulk" disabled={busy} onClick={() => act('skip')}>Skip commit…</button>}
     <button className="bulk" disabled={busy} onClick={() => act('abort')}>Abort {operation}…</button>
   </section>;
 }
@@ -47,6 +50,7 @@ export function ConflictPane({ root, path, revision, state, busy, resolve, save,
     {versions?.error ? <StatusMessage message={versions.error} /> : !data ? <p className="empty">Loading conflict…</p> : <>
       {state && <p className="conflict-help">{state.kind === 'merge'
         ? `Current is the version on ${state.branch}. Incoming is from the commit being merged.`
+        : state.kind === 'cherry-pick' ? `Current is the version on ${state.branch}. Incoming is from the commit being cherry-picked.`
         : 'Current is the version on the rebased branch so far. Incoming is from the commit being replayed.'}</p>}
       {data.comparison ? <SubmoduleDiff key={data.token} root={root} range={data.comparison} revision={revision} />
         : data.working ? <MergeEditor id={JSON.stringify([root, path])} working={data.working} token={data.token} busy={busy} save={save} /> : <div className="conflict-sides">

@@ -574,6 +574,24 @@ function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repos
     } });
     return [...prepare, ...items];
   }
+  function cherryPickItems(commit: Commit): MenuItem[] {
+    const repo = info?.value;
+    if (integrating || !repo?.branch || !repo.head || commit.historyKind) return [];
+    const { branch, head } = repo;
+    const multiple = revisions.length > 1 && selectedOids.has(commit.hash);
+    // Apply a multi-selection oldest first; graph order always lists descendants first.
+    const picks = multiple ? (commits ?? []).filter(c => selectedOids.has(c.hash)).reverse() : [commit];
+    const what = multiple ? picks.length + ' commits ' : '';
+    return [{ label: `Cherry-pick ${what}onto ${branch}…`,
+      disabled: busy || !integration || !!integration.error || (multiple && picks.length !== selectedOids.size) ||
+        picks.some(c => c.parents.length > 1 || c.historyKind || c.hash === head),
+      run: () => {
+        void run(`Cherry-picking ${what || commit.hash.slice(0, 10) + ' '}onto ${branch}…`, 'cherryPick',
+          { root, branch, head, commits: picks.map(c => c.hash) }).then(result => {
+          if (result && (result.paused || result.conflicts || result.noCommit)) { setLocal(true); setAmend(null); setLocalFile(''); }
+        }).catch(() => {});
+      } }];
+  }
   function copy(text: string) {
     void rpc('copy', { root, text }).catch((error) => setFailure(error.message));
   }
@@ -831,8 +849,10 @@ function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repos
               }).catch(() => {});
               return;
             }
-            const labels = { continue: 'Continuing rebase…', skip: 'Skipping commit…', abort: 'Aborting rebase…' };
-            void run(labels[action], 'resumeRebase', { root, action, token: state.token }).then(result => {
+            const pick = state.kind === 'cherry-pick';
+            const labels = pick ? { continue: 'Continuing cherry-pick…', skip: 'Skipping commit…', abort: 'Aborting cherry-pick…' }
+              : { continue: 'Continuing rebase…', skip: 'Skipping commit…', abort: 'Aborting rebase…' };
+            void run(labels[action], pick ? 'resumeCherryPick' : 'resumeRebase', { root, action, token: state.token }).then(result => {
               if (result?.conflicts) { setLocal(true); setLocalFile(''); }
             }).catch(() => {});
           }} />}
@@ -951,7 +971,7 @@ function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repos
                           onFocus={() => setFocusedCommit(c.hash)}
                           className={'commit ' + (marked ? 'selected' : '') + (commitSearch.matches.has(c.hash) ? ' search-match' : '')}
                           {...menus.bindings(c.hash.slice(0, 8), () => [[{ label: 'Inspect commit', run: () => pickCommit(c) },
-                            { label: 'New tag…', disabled: busy, run: () => { void run('Creating tag…', 'createTag', { root, tip: c.hash }).catch(() => {}); } }], comparisonItems(c.hash), integrationItems(c.hash), commitReferenceMenus(c.hash, {
+                            { label: 'New tag…', disabled: busy, run: () => { void run('Creating tag…', 'createTag', { root, tip: c.hash }).catch(() => {}); } }], comparisonItems(c.hash), [...cherryPickItems(c), ...integrationItems(c.hash)], commitReferenceMenus(c.hash, {
                             ...actions, comparisonItems, integrationItems,
                             createBranch: tip => { void run('Creating branch…', 'createLocalBranch', { root, tip }).catch(() => {}); },
                             editBranch: (action, branch, tip) => { void run(action === 'rename' ? 'Renaming branch…' : action === 'tracking' ? 'Updating tracking reference…' : 'Deleting branch…',
@@ -1193,7 +1213,7 @@ function App() {
             </select>
           ) : root && <span title={root}>{basename(root)}</span>}
         </div>
-        <HeaderStatus paused={integration?.value && (integration.value.kind === 'merge' ? 'Merge paused' : 'Rebase paused') || undefined} root={root} loading={refreshing} />
+        <HeaderStatus paused={integration?.value && ({ merge: 'Merge paused', rebase: 'Rebase paused', 'cherry-pick': 'Cherry-pick paused' }[integration.value.kind]) || undefined} root={root} loading={refreshing} />
         <div className="header-actions">
           <button className="header-icon" title="Operation log" aria-label="Operation log"
             onClick={() => void rpc('openOperationLog', {}).catch(error => setSelectionError(error.message))}>

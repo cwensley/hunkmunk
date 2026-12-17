@@ -141,7 +141,7 @@ Right-click selected branches or **Local branches** for batch actions; each show
 | Delete local branches | Lists targets for confirmation and flags force deletions. |
 | Copy selected branch names | Copies one name per line. |
 
-## Reset, merge, and rebase
+## Reset, merge, rebase, and cherry-pick
 
 Right-click a commit, local branch, or remote-tracking branch to target it.
 
@@ -177,6 +177,12 @@ Merging synchronizes clean submodules to their recorded commits, including when 
 | Accept incoming | Version being merged. | Version from the commit being replayed. |
 
 Whole-file choices stage the resolution, including deletions. After resolving all rebase conflicts, choose **Continue rebase**. **Skip commit** drops the current commit; **Abort rebase** restores the original tip. Reopening Hunkmunk resumes the paused worktree operation.
+
+### Cherry-pick
+
+Right-click a commit, or one of several selected commits, and choose **Cherry-pick … onto …** to apply them to the checked-out branch, oldest first. Choose **Commit** to create a new commit for each, or **No commit** (`--no-commit`) to leave the changes staged for you to commit yourself. Merge commits can't be cherry-picked.
+
+When committing, conflicts pause the cherry-pick like a rebase: resolve them in Local Changes and choose **Continue cherry-pick**, **Skip commit**, or **Abort cherry-pick**. With **No commit**, Hunkmunk stops at the first conflicting commit and leaves its conflicts to resolve, with no operation in progress; a message lists any later commits that weren't applied.
 
 ### Auto Stash
 

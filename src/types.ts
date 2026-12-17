@@ -217,8 +217,11 @@ export interface RebaseState {
 export type RebaseAction = 'continue' | 'skip' | 'abort';
 export type IntegrationState =
   | (RebaseState & { kind: 'rebase' })
-  | { kind: 'merge'; branch: string; targets: string[]; token: string };
+  | { kind: 'merge'; branch: string; targets: string[]; token: string }
+  | { kind: 'cherry-pick'; branch: string; commit: string; remaining: number; token: string };
 export type IntegrationResult = { paused: boolean; conflicts: boolean };
+/** `stopped` is the commit left with conflicts by `--no-commit`; `unapplied` were never applied. */
+export type CherryPickResult = IntegrationResult & { noCommit: boolean; stopped?: string; unapplied?: string[] };
 export type ConflictChoice = 'current' | 'incoming' | 'edited';
 export interface ConflictVersions {
   comparison?: SubmoduleRange;

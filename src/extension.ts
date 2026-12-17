@@ -14,7 +14,7 @@ import { clearPendingMergeSetup, lookupMergePullRequest, pullRequestBaseRef, rea
 import { hideApplication } from './nativeApplication';
 import { openBranchPullRequest } from './pullRequests';
 import { remoteWebsite, remoteWebsites } from './remoteWebsites';
-import { conflictVersions, integrationState, resumeMerge, startMerge, resolveConflict, saveConflictResolution, resumeRebase, startRebase } from './rebase';
+import { conflictVersions, integrationState, resumeCherryPick, resumeMerge, startCherryPick, startMerge, resolveConflict, saveConflictResolution, resumeRebase, startRebase } from './rebase';
 import { applyBranchSelection } from './branchSelection';
 import { createStash, editStash, listStashes } from './stashes';
 import { searchCommitPage } from './commitSearch';
@@ -406,6 +406,38 @@ export function activate(context: vscode.ExtensionContext) {
           const start = merge ? startMerge : startRebase;
           return start(root, branch, head, target, ref,
             vscode.workspace.getConfiguration('hunkmunk', vscode.Uri.file(root)).get<boolean>('autoStash', false));
+        }
+        case 'cherryPick': {
+          const head = commitHash(params.head);
+          const { branch } = params;
+          if (typeof branch !== 'string' || !branch || !Array.isArray(params.commits) || !params.commits.length) throw new Error('Select the commits to cherry-pick.');
+          const commits = [...new Set(params.commits.map(commitHash))];
+          const what = commits.length === 1 ? commits[0].slice(0, 10) : `${commits.length} commits`;
+          const choices: (vscode.QuickPickItem & { noCommit: boolean })[] = [
+            { noCommit: false, label: 'Commit', description: commits.length === 1 ? 'Create a new commit on the branch.' : 'Create a new commit for each one.' },
+            { noCommit: true, label: 'No commit', description: '--no-commit: apply the changes to staging and leave them uncommitted.' },
+          ];
+          const choice = await vscode.window.showQuickPick(choices, { title: `Cherry-pick ${what} onto ${branch}`,
+            placeHolder: 'Choose whether to commit the cherry-picked changes' });
+          if (!choice || closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
+          const result = await startCherryPick(root, branch, head, commits, choice.noCommit);
+          if (result.stopped) {
+            const skipped = result.unapplied?.length ? ` ${result.unapplied.length} later ${result.unapplied.length === 1 ? 'commit was' : 'commits were'} not applied: ${result.unapplied.map(hash => hash.slice(0, 10)).join(', ')}.` : '';
+            void vscode.window.showWarningMessage(`Cherry-picking ${result.stopped.slice(0, 10)} left conflicts to resolve in Local Changes.${skipped}`);
+          }
+          return result;
+        }
+        case 'resumeCherryPick': {
+          const { action, token } = params;
+          if (typeof token !== 'string' || (action !== 'continue' && action !== 'skip' && action !== 'abort')) throw new Error('Select a cherry-pick action.');
+          if (action !== 'continue') {
+            const button = action === 'skip' ? 'Skip Commit' : 'Abort Cherry-pick';
+            const detail = action === 'skip' ? 'Git will drop the commit being cherry-picked and its conflict resolutions.'
+              : 'Git will restore the branch to where it was before the cherry-pick and discard its resolutions.';
+            if (await vscode.window.showWarningMessage(button + '?', { modal: true, detail }, button) !== button ||
+                closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
+          }
+          return resumeCherryPick(root, action, token);
         }
         case 'resumeMerge': {
           const { action, token } = params;

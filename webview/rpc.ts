@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { QueryActivity } from './queryActivity';
 import type { MergeResolutionResult } from '../src/resolveMerge';
 import type { CommitMessageRequest, ComparisonSelection, RemoteBranchActions, RemoteWebsite, SubmoduleComparison, SubmoduleRange } from '../src/types';
-import type { ConflictChoice, ConflictVersions, RebaseAction, IntegrationResult, IntegrationState } from '../src/types';
+import type { CherryPickResult, ConflictChoice, ConflictVersions, RebaseAction, IntegrationResult, IntegrationState } from '../src/types';
 import type { BatchBranchAction, CommitDetails, SelectedBranch, SnapshotEntry, SnapshotPreview, StashAction, StashEntry } from '../src/types';
 import type { DiffOptions, DiffPreview, Change, Commit, HistoryOrder, HistoryPage, LocalBranchStatus, Operation, RepositoryInfo, LayoutChange, RepositoryLayout, Submodule, Worktree } from '../src/types';
 
@@ -19,6 +19,8 @@ export type Methods = {
   resetBranch: [Root & { branch: string; head: string; target: string; ref?: string }, void | null];
   startMerge: [Root & { branch: string; head: string; target: string; ref?: string }, IntegrationResult | null];
   resumeMerge: [Root & { action: 'continue' | 'abort'; token: string }, IntegrationResult | null];
+  cherryPick: [Root & { branch: string; head: string; commits: string[] }, CherryPickResult | null];
+  resumeCherryPick: [Root & { action: RebaseAction; token: string }, IntegrationResult | null];
   conflictVersions: [Root & { path: string }, ConflictVersions];
   openConflictFile: [Root & { path: string }, void];
   openFile: [Root & { path: string; line?: number }, void];
