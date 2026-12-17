@@ -77,7 +77,7 @@ export type Methods = {
   createTag: [Root & { tip: string }, void | null];
   addRemote: [Root, void | null];
   removeRemote: [Root & { remote: string }, void | null];
-  createLocalBranch: [Root & { tip: string }, void];
+  createLocalBranch: [Root & { tip: string; checkout?: boolean }, void];
   checkoutTag: [Root & { ref: string; tip: string }, void];
   deleteReference: [Root & { ref: string; tip: string }, void | null];
   editLocalBranch: [Root & { action: 'rename' | 'delete' | 'tracking'; branch: string; tip: string }, string[] | null];

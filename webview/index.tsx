@@ -1,4 +1,4 @@
-import { commitReferenceMenus } from './referenceMenus';
+import { commitReferenceMenus, newBranchItems } from './referenceMenus';
 import { HeaderMessages, StatusMessage, StatusMessages } from './statusMessages';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -542,6 +542,10 @@ function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repos
     };
     return run(op.kind === 'push' && op.force ? 'Force pushing…' : op.kind === 'checkout' && op.pull ? 'Checking out and pulling…' : labels[op.kind], 'operate', { root, op });
   }
+  function createBranch(tip: string, checkout = false) {
+    void run(checkout ? 'Creating and checking out branch…' : 'Creating branch…', 'createLocalBranch',
+      checkout ? { root, tip, checkout } : { root, tip }).catch(() => {});
+  }
   function prepareConflicts(ref: string, tip: string) {
     void run('Preparing merge conflict resolution…', 'prepareMergeResolution', { root, ref, tip }).then(result => {
       if (!result) return;
@@ -786,7 +790,7 @@ function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repos
         deleteTag={(ref, tip) => { void run('Deleting tag…', 'deleteReference', { root, ref, tip }).catch(() => {}); }}
         addRemote={() => { void run('Adding remote…', 'addRemote', { root }).catch(() => {}); }}
         removeRemote={remote => { void run('Removing remote…', 'removeRemote', { root, remote }).catch(() => {}); }}
-        createBranch={tip => { void run('Creating branch…', 'createLocalBranch', { root, tip }).catch(() => {}); }}
+        createBranch={createBranch}
         integrationItems={integrationItems}
         comparisonItems={comparisonItems}
         createWorktree={() => { void run('Creating worktree…', 'createWorktree', { root }).catch(() => {}); }}
@@ -971,9 +975,9 @@ function Repo({ root, revision, worktreeRevision, refresh, refreshRequest, repos
                           onFocus={() => setFocusedCommit(c.hash)}
                           className={'commit ' + (marked ? 'selected' : '') + (commitSearch.matches.has(c.hash) ? ' search-match' : '')}
                           {...menus.bindings(c.hash.slice(0, 8), () => [[{ label: 'Inspect commit', run: () => pickCommit(c) },
-                            { label: 'New tag…', disabled: busy, run: () => { void run('Creating tag…', 'createTag', { root, tip: c.hash }).catch(() => {}); } }], comparisonItems(c.hash), [...cherryPickItems(c), ...integrationItems(c.hash)], commitReferenceMenus(c.hash, {
+                            { label: 'New tag…', disabled: busy, run: () => { void run('Creating tag…', 'createTag', { root, tip: c.hash }).catch(() => {}); } }],
+                            newBranchItems(c.hash, busy, createBranch), comparisonItems(c.hash), [...cherryPickItems(c), ...integrationItems(c.hash)], commitReferenceMenus(c.hash, {
                             ...actions, comparisonItems, integrationItems,
-                            createBranch: tip => { void run('Creating branch…', 'createLocalBranch', { root, tip }).catch(() => {}); },
                             editBranch: (action, branch, tip) => { void run(action === 'rename' ? 'Renaming branch…' : action === 'tracking' ? 'Updating tracking reference…' : 'Deleting branch…',
                               'editLocalBranch', { root, action, branch, tip }).catch(() => {}); },
                             deleteReference: (ref, tip) => { void run('Deleting reference…', 'deleteReference', { root, ref, tip }).catch(() => {}); },

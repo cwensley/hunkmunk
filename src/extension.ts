@@ -762,16 +762,22 @@ export function activate(context: vscode.ExtensionContext) {
         }
         case 'createLocalBranch': {
           const tip = commitHash(params.tip);
+          const checkout = params.checkout === true;
           const name = await vscode.window.showInputBox({
             title: 'New local branch',
-            prompt: `Create a branch at ${tip.slice(0, 10)}`,
+            prompt: `Create a branch at ${tip.slice(0, 10)}${checkout ? ' and check it out' : ''}`,
             placeHolder: 'Branch name',
             validateInput: value => git.branchNameError(root, value),
           });
-          if (name && !closed && allowed.has(root) && vscode.workspace.isTrusted) {
-            await createLocalBranch(root, name, tip);
+          if (!name || closed || !allowed.has(root) || !vscode.workspace.isTrusted) return null;
+          await createLocalBranch(root, name, tip);
+          try {
+            if (checkout) await operate(root, { kind: 'checkout', branch: name },
+              vscode.workspace.getConfiguration('hunkmunk', vscode.Uri.file(root)).get<boolean>('autoStash', false),
+              confirmForcePush, confirmSubmodulePush);
+          } finally {
             refresh();
-          } else return null;
+          }
           return;
         }
         case 'createTag': {

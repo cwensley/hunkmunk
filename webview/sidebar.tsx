@@ -10,6 +10,7 @@ import { useQuery } from './rpc';
 import { PathTree } from './pathTree';
 import type { Menus, MenuItem } from './menu';
 import { submoduleActions, type OpenSubmodule } from './submoduleActions';
+import { newBranchItems } from './referenceMenus';
 import type { RemoteBranchActions, RemoteWebsite } from '../src/types';
 import { revisionSelection } from './revisionSelection';
 import { useTreeNavigation, visibleTreeRows } from './treeNavigation';
@@ -213,7 +214,7 @@ export function Sidebar({
   inspectStash: (entry: StashEntry) => void;
   selectedStash?: StashEntry;
   root: string;
-  createBranch: (tip: string) => void;
+  createBranch: (tip: string, checkout?: boolean) => void;
   createTag: (tip: string) => void;
   deleteTag: (ref: string, tip: string) => void;
   addRemote: () => void;
@@ -346,7 +347,7 @@ export function Sidebar({
       checked: order === key, run: () => { setOrder(key); saveLayout({ branchOrder: key }); },
     }));
     return [
-      [{ label: 'New branch…', disabled: busy || !info?.head, run: () => { if (info?.head) createBranch(info.head); } }],
+      newBranchItems(info?.head, busy, createBranch),
       selectionItems,
       ...(selection.size > 1 ? selectionMenu() : []),
       sorting,
@@ -455,7 +456,8 @@ export function Sidebar({
           if (actions.forcePush.enabled) sync.push(available({ label: pushLabel('Force push', localName, ref, info?.remotes ?? []),
             run: () => execute({ kind: 'push', branch: localName, force: true }) }, actions.forcePush, busy));
         }
-        return tracksCurrent ? [sync, pr, integrate, switches, inspect] : [switches, integrate, sync, pr, inspect];
+        const create = newBranchItems(hash, busy, createBranch);
+        return tracksCurrent ? [sync, pr, integrate, switches, create, inspect] : [switches, create, integrate, sync, pr, inspect];
       }
 
       const upstream = branchUpstreamLabel(info, branch);
@@ -490,6 +492,7 @@ export function Sidebar({
       };
       return [
         current ? [...sync, ...checkouts] : [...checkoutItems, ...sync],
+        newBranchItems(hash, busy, createBranch),
         integrate,
         inspect,
         [{ label: pinned ? 'Unpin branch' : 'Pin branch', disabled: busy, run: () => togglePin(branch) },
@@ -559,6 +562,7 @@ export function Sidebar({
         title={ref + '\n' + hash} onClick={event => selectRevision(event, event.currentTarget)}
         {...menus.bindings(ref, [
           [{ label: 'Show commit in graph', run: () => chooseRevision(ref, false) }],
+          newBranchItems(hash, busy, createBranch),
           comparisonItems(hash, ref),
           [{ label: 'Delete local tag…', disabled: busy, run: () => deleteTag(ref, hash) }],
           [{ label: 'Copy tag name', run: () => copy(node.name) }, { label: 'Copy commit hash', run: () => copy(hash) }],

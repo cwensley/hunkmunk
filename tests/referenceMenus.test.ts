@@ -13,7 +13,7 @@ function context(busy = false) {
   const record = (...args: unknown[]) => { calls.push(args); };
   return { calls, info, busy, branchStates: new Map([['refs/heads/occupied', { kind: 'occupied' } as any]]),
     execute: record, copy: record, pullRequest: record, editBranch: record, deleteReference: record,
-    checkoutTag: record, createBranch: record, comparisonItems: () => [], integrationItems: () => [] };
+    checkoutTag: record, comparisonItems: () => [], integrationItems: () => [] };
 }
 
 test('each ref at the commit has an independent submenu including paired upstreams and hidden tags', () => {

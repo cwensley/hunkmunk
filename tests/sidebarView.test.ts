@@ -109,3 +109,23 @@ test('Open in includes a view-PR action only for the current checkout and opens 
   assert.equal(items({ ...currentPR, branch: 'other' }).some(item => item.label.startsWith('View PR')), false);
   assert.equal(items(currentPR, { ...info, branch: null }).some(item => item.label.startsWith('View PR')), false);
 });
+
+test('branch, remote branch, and tag menus create a branch at their tip, optionally checking it out', () => {
+  const calls: unknown[][] = [];
+  const populated = { ...info, tags: { v1: 'tag-tip' }, remotes: ['origin'], remoteBranches: [{ remote: 'origin', branch: 'topic' }],
+    branchTips: { ...info.branchTips, 'refs/remotes/origin/topic': 'remote-tip' } };
+  const overrides = { info: populated, createBranch: (tip: string, checkout?: boolean) => calls.push([tip, checkout]) };
+  const expanded = ['locals', 'locals/feature', 'tags', 'remotes', 'remotes/origin'];
+  const { context } = render([], expanded, overrides);
+  const item = (menus: typeof context, title: string, label: string) => {
+    const groups = menus.get(title)!;
+    return (typeof groups === 'function' ? groups() : groups).flat().find(entry => entry.label === label)!;
+  };
+  for (const title of ['Local branches', 'feature/a', 'origin/topic', 'refs/tags/v1']) {
+    item(context, title, 'New branch…').run();
+    item(context, title, 'New branch and check out…').run();
+    assert.equal(item(render([], expanded, { ...overrides, busy: true }).context, title, 'New branch and check out…').disabled, true);
+  }
+  assert.deepEqual(calls, [['same-tip', undefined], ['same-tip', true], ['same-tip', undefined], ['same-tip', true],
+    ['remote-tip', undefined], ['remote-tip', true], ['tag-tip', undefined], ['tag-tip', true]]);
+});

@@ -68,7 +68,7 @@ test('gh-style direct fork upstreams push and pull the PR branch without publish
   const noop = () => {};
   const menu = commitReferenceMenus(base, { info, busy: false, branchStates: new Map(),
     execute: op => { calls.push(op); }, copy: noop, pullRequest: noop, editBranch: noop, deleteReference: noop,
-    checkoutTag: noop, createBranch: noop, comparisonItems: () => [], integrationItems: () => [] })
+    checkoutTag: noop, comparisonItems: () => [], integrationItems: () => [] })
     .find(item => item.label === 'Local branch: local/pr.checkout')!.children!.flat();
   assert.equal(menu.some(item => item.label.startsWith('Publish')), false);
   const push = menu.find(item => item.label === 'Push to ' + fork + '/review/topic')!;
@@ -745,7 +745,7 @@ test('check out and pull fast-forwards a branch before switching and leaves a di
     const info = await repositoryInfo(root);
     return commitReferenceMenus(info.branchTips['refs/heads/' + branch], { info, busy: false, branchStates: new Map(),
       execute: noop, copy: noop, pullRequest: noop, editBranch: noop, deleteReference: noop,
-      checkoutTag: noop, createBranch: noop, comparisonItems: () => [], integrationItems: () => [] })
+      checkoutTag: noop, comparisonItems: () => [], integrationItems: () => [] })
       .find(item => item.label === 'Local branch: ' + branch)!.children!.flat().map(item => item.label);
   };
   // Not offered for the checked-out branch.

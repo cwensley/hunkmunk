@@ -11,10 +11,15 @@ type Context = {
   pullRequest: (branch: string, remote?: string, push?: boolean, remoteBranch?: boolean) => void;
   editBranch: (action: 'rename' | 'delete' | 'tracking', branch: string, tip: string) => void;
   deleteReference: (ref: string, tip: string) => void; checkoutTag: (ref: string, tip: string) => void;
-  createBranch: (tip: string) => void;
   comparisonItems: (tip: string, ref: string) => MenuItem[];
   integrationItems: (tip: string, ref: string) => MenuItem[];
 };
+
+export function newBranchItems(tip: string | null | undefined, busy: boolean, createBranch: (tip: string, checkout?: boolean) => void): MenuItem[] {
+  const disabled = busy || !tip;
+  return [{ label: 'New branch…', disabled, run: () => { if (tip) createBranch(tip); } },
+    { label: 'New branch and check out…', disabled, run: () => { if (tip) createBranch(tip, true); } }];
+}
 
 // Use full repository refs: graph labels can combine a local branch with its
 // upstream, but each reference still needs its own independent action menu.
@@ -61,7 +66,7 @@ export function commitReferenceMenus(tip: string, context: Context): MenuItem[] 
     if (info.branchTips[ref] !== tip) continue;
     add('Local branch: ' + branch, [
       checkouts(branch), sync(branch), context.comparisonItems(tip, ref), context.integrationItems(tip, ref),
-      [{ label: 'New branch from here…', disabled: busy, run: () => context.createBranch(tip) }], inspect(ref, branch),
+      inspect(ref, branch),
       [{ label: branchUpstreamLabel(info, branch) ? 'Change tracking reference…' : 'Set tracking reference…',
           disabled: busy, run: () => context.editBranch('tracking', branch, tip) },
         { label: 'Rename branch…', disabled: busy, run: () => context.editBranch('rename', branch, tip) },
@@ -93,8 +98,7 @@ export function commitReferenceMenus(tip: string, context: Context): MenuItem[] 
     if (hash !== tip) continue;
     const ref = 'refs/tags/' + tag;
     add('Tag: ' + tag, [
-      [{ label: 'Check out tag (detached HEAD)', disabled: busy, run: () => context.checkoutTag(ref, tip) },
-        { label: 'New branch from here…', disabled: busy, run: () => context.createBranch(tip) }],
+      [{ label: 'Check out tag (detached HEAD)', disabled: busy, run: () => context.checkoutTag(ref, tip) }],
       context.comparisonItems(tip, ref), inspect(ref, tag, true),
       [{ label: 'Delete local tag…', disabled: busy, run: () => context.deleteReference(ref, tip) }],
     ]);
