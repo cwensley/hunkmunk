@@ -129,3 +129,15 @@ test('branch, remote branch, and tag menus create a branch at their tip, optiona
   assert.deepEqual(calls, [['same-tip', undefined], ['same-tip', true], ['same-tip', undefined], ['same-tip', true],
     ['remote-tip', undefined], ['remote-tip', true], ['tag-tip', undefined], ['tag-tip', true]]);
 });
+
+test('section headings that can add something carry a + button, disabled while busy', () => {
+  const populated = { ...info, tags: { v1: 'same-tip' }, remotes: ['origin'] };
+  const overrides = { info: populated, stashes: { value: [] } };
+  const labels = ['Create Worktree', 'New branch and check out', 'Add remote', 'New tag', 'New stash'];
+  const buttons = (html: string) => [...html.matchAll(/<button[^>]*class="section-add"[^>]*>/g)].map(match => match[0]);
+  const idle = buttons(render([], [], overrides).html);
+  assert.deepEqual(idle.map(button => /aria-label="([^"]*)"/.exec(button)![1]), labels);
+  assert.ok(idle.slice(0, 4).every(button => !/ disabled=""/.test(button)));
+  // The stash button follows newStash, which the repository view disables.
+  assert.ok(buttons(render([], [], { ...overrides, busy: true }).html).slice(0, 4).every(button => / disabled=""/.test(button)));
+});

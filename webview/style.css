@@ -695,12 +695,12 @@ time {
 .repo-tools button:hover:enabled {
   background: var(--vscode-button-secondaryHoverBackground);
 }
-.tree-section + .tree-section {
+:is(.tree-section, .section-group) + :is(.tree-section, .section-group) {
   margin-top: 6px;
 }
-.stash-section { position: relative; display: flow-root; }
-.stash-section > details > summary { margin-right: 32px; }
-.refs .new-stash {
+.section-group { position: relative; display: flow-root; }
+.section-group > details > summary { padding-right: 32px; }
+.refs .section-add {
   position: absolute;
   top: 3px;
   right: 5px;
@@ -709,6 +709,13 @@ time {
   padding: 0;
   text-align: center;
   font-size: 16px;
+  opacity: 0;
+  pointer-events: none;
+}
+/* The button sits over the heading's right padding, so hovering it keeps it shown. */
+.section-group:has(> details > summary:hover, > details > summary:focus-visible, > .section-add:hover) > .section-add {
+  opacity: 1;
+  pointer-events: auto;
 }
 .refs summary {
   cursor: pointer;

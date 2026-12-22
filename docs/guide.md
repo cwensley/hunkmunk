@@ -102,7 +102,7 @@ Cleaning resets staged and tracked files to HEAD and permanently deletes untrack
 - Use the toolbar to fetch, pull, or push. Pull applies to the checkout and requires a fast-forward. A local branch’s context menu can push or publish it without switching your checkout.
 - Choose **Force push … (with lease)** in the toolbar’s **Push** menu or a branch’s context menu after rewriting history. Every force push requires a warning confirmation naming the branch and destination. A normal push rejected for non-fast-forward history offers the same confirmation automatically; cancelling leaves the remote unchanged. It updates only that branch’s configured upstream and refuses if the remote tip differs from your last fetched version. Fetch and review remote changes before retrying a rejected force push.
 - Right-click a remote to fetch it; **Remotes → Fetch All Remotes** runs `git fetch --all`. With multiple remotes, this also appears in the **Fetch** dropdown.
-- **New branch…** creates a branch, and **New branch and check out…** also switches to it. Find both under **Local branches** (to start at the current commit), or right-click a commit in the graph, or a local branch, remote branch, or tag in the tree, to start there.
+- **New branch…** creates a branch, and **New branch and check out…** also switches to it. Right-click **Local branches** to start at the current commit, or right-click a commit in the graph, or a local branch, remote branch, or tag in the tree, to start there. Point at **Local branches** and click **+** to create and check out a branch at the current commit in one step.
 - The checkout appears first, with its full name and **HEAD** label. **Pin branch / Unpin branch** controls other branches near the top; pins are saved per repository in the workspace.
 
 ### Sorting and filtering
@@ -193,7 +193,7 @@ Restoration is attempted even if switching or pulling fails. If restoration conf
 
 ## Stashes
 
-- Create with **+** beside **Stashes** or **New stash…** in Local Changes. Enter an optional name and press Enter to save staged, unstaged, and untracked files in this worktree.
+- Create with the **+** that appears when you point at **Stashes**, or **New stash…** in Local Changes. Enter an optional name and press Enter to save staged, unstaged, and untracked files in this worktree.
 - Entries are newest first, drawn on graph side branches joining their base commits. Click one to inspect Changes, including saved untracked files; Commit and File Tree also work.
 - **Apply** keeps the entry; **Pop** removes it after successful restoration. Both restore staging state; conflicts retain the stash.
 - **Rename stash…** moves it to the top. **Delete stash…** confirms before dropping it. Linked worktrees share the list and apply entries to their own files.

@@ -5,6 +5,7 @@
 ### New and improved
 
 - Create a branch from any commit, branch, or tag with **New branch…** in its menu, or choose **New branch and check out…** to switch to it straight away.
+- Pointing at the **Worktrees**, **Local branches**, **Remotes**, **Tags**, or **Stashes** heading shows a **+** button to create a worktree, branch (checked out), remote, tag, or stash.
 
 ## 0.1.9
 

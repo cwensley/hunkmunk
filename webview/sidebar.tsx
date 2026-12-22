@@ -176,6 +176,12 @@ export function Toolbar({
   );
 }
 
+// Shown while the pointer is over its section heading; the heading's context menu offers the same action.
+function SectionAdd({ item }: { item: MenuItem }) {
+  return <button tabIndex={-1} className="section-add" aria-label={item.label.replace(/…$/, '')}
+    title={item.disabled && item.disabledReason ? item.disabledReason : item.label} disabled={item.disabled} onClick={item.run}>+</button>;
+}
+
 export function Sidebar({
   stashes, newStash, editStash, inspectStash, selectedStash,
   createBranch, createTag, deleteTag, addRemote, removeRemote,
@@ -392,6 +398,9 @@ export function Sidebar({
   const showLocals = !query || !!(tree.leading.length || tree.locals.length);
   const showRemotes = !query || !!tree.remotes.length;
   const showTags = !query || !!tree.tags.length;
+  const createWorktreeItem: MenuItem = { label: 'Create Worktree…', run: createWorktree, disabled: busy };
+  const addRemoteItem: MenuItem = { label: 'Add remote…', disabled: busy, run: addRemote };
+  const newTagItem: MenuItem = { label: 'New tag…', disabled: busy || !info?.head, run: () => { if (info?.head) createTag(info.head); } };
   const showWorktreeSection = !query || !worktrees?.value || !!visibleWorktrees?.length;
   const showStashes = !query || query === 'stashes' || !!visibleStashes?.length;
   const noMatches = query && info && worktrees?.value && modules?.value && !showWorktreeSection &&
@@ -617,8 +626,8 @@ export function Sidebar({
           <button onClick={() => chooseRevisions([])}>Clear</button>
         </div>}
         <div role="tree" aria-label="Repository history" aria-multiselectable="true" ref={navigation.root} {...navigation.handlers}>
-        {showWorktreeSection && <details className="tree-section" open={showWorktrees}>
-          <summary {...navigation.row('worktrees:collapsed', 'Worktrees', showWorktrees)} {...menus.bindings('Worktrees', [[{ label: 'Create Worktree…', run: createWorktree, disabled: busy }]])}
+        {showWorktreeSection && <div className="section-group"><details className="tree-section" open={showWorktrees}>
+          <summary {...navigation.row('worktrees:collapsed', 'Worktrees', showWorktrees)} {...menus.bindings('Worktrees', [[createWorktreeItem]])}
             onClick={e => toggleNode(e, 'worktrees:collapsed')}>Worktrees</summary>
           {showWorktrees && <div className="tree-children">
             {worktrees?.error ? <StatusMessage message={worktrees.error} /> : !worktrees?.value || !visibleWorktrees
@@ -637,7 +646,7 @@ export function Sidebar({
                 </button>;
               })}
           </div>}
-        </details>}
+        </details><SectionAdd item={createWorktreeItem} /></div>}
         {noMatches && <p className="empty" role="status">No matching items</p>}
         {activity?.error && <StatusMessage message={activity.error} />}
         {error ? (
@@ -653,7 +662,7 @@ export function Sidebar({
                 <span aria-hidden="true">●</span><span>HEAD</span><small>{head.slice(0, 8)}</small>
               </button>
             )}
-            {showLocals && <details className="tree-section" open={nodeOpen('locals')}>
+            {showLocals && <div className="section-group"><details className="tree-section" open={nodeOpen('locals')}>
               <summary {...navigation.row('locals', 'Local branches', nodeOpen('locals'))} {...menus.bindings(selection.size > 1 ? selectionTitle : 'Local branches', localBranchMenu)} onClick={e => toggleNode(e, 'locals')}>
                 Local branches{selection.size > 1 && <small> · {selection.size} selected</small>}
               </summary>
@@ -664,11 +673,11 @@ export function Sidebar({
                 </>}
                 {!info.localBranches.length && <p className="empty">No local branches</p>}
               </div>
-            </details>}
-            {showRemotes && <details className="tree-section" open={nodeOpen('remotes')}>
+            </details><SectionAdd item={newBranchItems(info.head, busy, createBranch)[1]} /></div>}
+            {showRemotes && <div className="section-group"><details className="tree-section" open={nodeOpen('remotes')}>
               <summary
                 {...navigation.row('remotes', 'Remotes', nodeOpen('remotes'))}
-                {...menus.bindings('Remotes', [[{ label: 'Add remote…', disabled: busy, run: addRemote }], [fetchAllAction(execute, busy || !info.remotes.length)]])}
+                {...menus.bindings('Remotes', [[addRemoteItem], [fetchAllAction(execute, busy || !info.remotes.length)]])}
                 onClick={e => toggleNode(e, 'remotes')}
               >Remotes</summary>
               <div className="tree-children">
@@ -712,16 +721,16 @@ export function Sidebar({
                 })}
                 {!info.remotes.length && <p className="empty">No remotes configured</p>}
               </div>
-            </details>}
-            {showTags && <details className="tree-section" open={nodeOpen('tags')}>
+            </details><SectionAdd item={addRemoteItem} /></div>}
+            {showTags && <div className="section-group"><details className="tree-section" open={nodeOpen('tags')}>
               <summary {...navigation.row('tags', 'Tags', nodeOpen('tags'))}
-                {...menus.bindings('Tags', [[{ label: 'New tag…', disabled: busy || !info.head, run: () => { if (info.head) createTag(info.head); } }]])} onClick={event => toggleNode(event, 'tags')}>Tags<small> · {Object.keys(info.tags).length}</small></summary>
+                {...menus.bindings('Tags', [[newTagItem]])} onClick={event => toggleNode(event, 'tags')}>Tags<small> · {Object.keys(info.tags).length}</small></summary>
               {nodeOpen('tags') && <div className="tree-children">
                 {renderTags(tree.tags)}
                 {!Object.keys(info.tags).length && <p className="empty">No tags</p>}
               </div>}
-            </details>}
-            {showStashes && <div className="stash-section"><details className="tree-section" open={nodeOpen('stashes')}>
+            </details><SectionAdd item={newTagItem} /></div>}
+            {showStashes && <div className="section-group"><details className="tree-section" open={nodeOpen('stashes')}>
               <summary {...navigation.row('stashes', 'Stashes', nodeOpen('stashes'))} onClick={e => toggleNode(e, 'stashes')}
                 {...menus.bindings('Stashes', [[newStash]])}>
                 Stashes{stashes?.value && <small> · {stashes.value.length}</small>}
@@ -745,9 +754,7 @@ export function Sidebar({
                   })}
               </div>}
             </details>
-              <button tabIndex={-1} className="new-stash" aria-label="New stash" title={newStash.label}
-                disabled={newStash.disabled} onClick={newStash.run}>+</button>
-            </div>}
+<SectionAdd item={newStash} /></div>}
             {modules?.error && <StatusMessage message={modules.error} />}
             {!!visibleModules?.length && <details className="tree-section" open={nodeOpen('submodules')}>
               <summary {...navigation.row('submodules', 'Submodules', nodeOpen('submodules'))} onClick={e => toggleNode(e, 'submodules')}>Submodules</summary>
